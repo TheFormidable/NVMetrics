@@ -16,7 +16,8 @@ Si mueren los dos a la vez o la GPU no responde, la velocidad queda puesta hasta
     ./fan-uninstall.command                  # quitar y volver al automático
     ./fan-install.command --solo-construir   # solo comprobar que construye y lee
 
-Registro: `/Library/Logs/org.nvmetrics.nvg.fan.log`.
+Ya instalado: `./fan-test.command` comprueba la orden de velocidad, el reposo sin y con servicio y dormir/despertar
+(`test_fan_test.sh` lo prueba con sustitutos). Registro: `/Library/Logs/org.nvmetrics.nvg.fan.log`.
 
 ## Root
 
@@ -26,4 +27,5 @@ sin escritura para nadie más. Es espacio de usuario: no toca los kexts ni pide 
 ventiladores y temperatura (la NVML de NVIDIA hace además sus consultas internas al abrirse).
 
 Pruebas: `test_fan_guard.sh` (NVML falsa, 37/37) y `xnu-nvg/native/tests/test_root_fan.sh` (36/36).
-Sin comprobar: que la RTX 5050 acepte la escritura, el consumo en reposo con el servicio vivo y dormir/despertar.
+En la RTX 5050 (27-dic): acepta la escritura, 35 % a 50 °C (~1050-1180 RPM), suelta a 45; reposo con servicio 11,9 W de
+mediana, 89 % en P8. Sin comprobar: dormir/despertar.
