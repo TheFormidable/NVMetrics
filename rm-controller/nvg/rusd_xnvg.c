@@ -12,6 +12,8 @@ static inline void RusdFenceFunction(void) { __atomic_thread_fence(__ATOMIC_ACQU
 static inline void RusdCopyFunction(void *d, const void *s, unsigned long long n) { memcpy(d, s, (size_t)n); }
 #include "nvtypes.h"
 #include "nvos.h"
+/* the RM escape numbers live outside the SDK include directory */
+#include "../../../../nvidia/arch/nvalloc/unix/include/nv_escape.h"
 #include "class/cl0000.h"
 #include "class/cl0080.h"
 #include "class/cl2080.h"
