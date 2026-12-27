@@ -14,7 +14,7 @@ struct util { unsigned gpu, memory; };
 int nvmlDeviceGetUtilizationRates(void *d, struct util *u) { (void)d; u->gpu = 37; u->memory = 12; return 0; }
 int nvmlDeviceGetEncoderUtilization(void *d, unsigned *v, unsigned *p) { (void)d; (void)p; *v = 1; return 0; }
 int nvmlDeviceGetDecoderUtilization(void *d, unsigned *v, unsigned *p) { (void)d; (void)v; (void)p; return 3; }
-int nvmlDeviceGetCurrentClocksThrottleReasons(void *d, unsigned long long *r) { (void)d; *r = 0x21; return 0; }
+int nvmlDeviceGetCurrentClocksThrottleReasons(void *d, unsigned long long *r) { (void)d; *r = 0x421; return 0; }
 struct mem { unsigned long long total, free, used; };
 int nvmlDeviceGetMemoryInfo(void *d, struct mem *m) { (void)d; m->total = 8192ull << 20; m->used = 1024ull << 20; m->free = m->total - m->used; return 0; }
 int nvmlDeviceGetNumFans(void *d, unsigned *n) { (void)d; *n = 2; return 0; }

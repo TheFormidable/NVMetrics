@@ -188,9 +188,9 @@ static void sample(void)
     uint_("util_gpu_pct", rc, u.gpu); uint_("util_mem_pct", rc, u.memory);
     rc = n.Enc(dev, &v, &period); uint_("util_enc_pct", rc, v);
     rc = n.Dec(dev, &v, &period); uint_("util_dec_pct", rc, v);
-    /* NVML's clock event reason bits 0x1..0x100 are RUSD's, so the app's names apply */
+    /* NVML's clock event reason bits are RUSD's, so the app's names apply */
     static const char *const why[] = { "idle", "app_clocks", "sw_power_cap", "hw_slowdown", "sync_boost", "sw_thermal",
-                                       "hw_thermal", "power_brake", "display_clock" };
+                                       "hw_thermal", "power_brake", "display_clock", "board_limit", "reliability" };
     unsigned long long r = 0;
     if (n.Reasons(dev, &r)) fprintf(out, ",\"throttle_mask\":null,\"throttle\":null");
     else {
