@@ -31,7 +31,8 @@ struct field { unsigned id, scope; long long ts, latency; unsigned type; int rc;
 int nvmlDeviceGetFieldValues(void *d, int n, struct field *f)
 {
     (void)d;
-    if (n != 1 || (f->id != 82 && f->id != 185)) return 2;
-    f->type = 1; f->rc = 0; f->value = f->id == 82 ? 80 : 48240;   /* NVML_VALUE_TYPE_UNSIGNED_INT */
+    if (n != 1 || (f->id != 82 && f->id != 185 && f->id != 186)) return 2;
+    f->type = 1; f->rc = 0; f->value = f->id == 82 ? 80 : f->id == 185 ? 48240 : 51500;   /* NVML_VALUE_TYPE_UNSIGNED_INT */
+    if (f->id == 186 && getenv("FAKE_NVML_NOINSTANT")) f->rc = 3;
     return 0;
 }

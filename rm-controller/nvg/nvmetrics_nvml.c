@@ -84,8 +84,11 @@ static void sample(void)
     rc = n.Fields(dev, 1, &a);
     if (rc || a.rc || !(unsigned)a.value) fprintf(out, ",\"power_avg_w\":null");
     else fprintf(out, ",\"power_avg_w\":%.2f", (unsigned)a.value / 1000.0);
-    rc = n.Power(dev, &v);
-    if (rc) fprintf(out, ",\"power_w\":null"); else fprintf(out, ",\"power_w\":%.2f", v / 1000.0);
+    /* GetPowerUsage answers the average on this card; field 186 (POWER_INSTANT) is the instant reading */
+    struct field now = { .id = 186 };
+    if (!n.Fields(dev, 1, &now) && !now.rc && (unsigned)now.value) fprintf(out, ",\"power_w\":%.2f", (unsigned)now.value / 1000.0);
+    else if (!n.Power(dev, &v)) fprintf(out, ",\"power_w\":%.2f", v / 1000.0);
+    else fprintf(out, ",\"power_w\":null");
     rc = n.Limit(dev, &v);
     if (rc) fprintf(out, ",\"power_limit_w\":null"); else fprintf(out, ",\"power_limit_w\":%.2f", v / 1000.0);
     static const char *const clocks[4] = { "clock_gpu_mhz", "clock_sm_mhz", "clock_mem_mhz", "clock_video_mhz" };
