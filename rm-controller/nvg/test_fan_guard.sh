@@ -8,7 +8,7 @@ $CC -std=c11 -Wall -Wextra -Werror -shared -fPIC "$H/fake_nvml_fan.c" -o "$T/fak
 $CC -std=c11 -Wall -Wextra -Werror -DNVG_FAN_TEST -DHEARTBEAT_MS=1500 -DHANG_S=2 -DCURVE_MS=300 "$H/nvmetrics_fan_guard.c" -o "$T/guard" $L || exit 1
 export NVMETRICS_NVML="$T/fake.so" FAKE_DIR="$T" FAKE_LOG="$T/log"
 n=0; fail=0
-start() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/temp" "$T/notemp" "$T/lost" "$T/in"; mkfifo "$T/in"; "$T/guard" < "$T/in" > "$T/out" 2>&1 & G=$!; exec 3> "$T/in"; sleep 0.4; }
+start() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/temp" "$T/notemp" "$T/lost" "$T/readonly" "$T/stuck" "$T/in"; mkfifo "$T/in"; "$T/guard" < "$T/in" > "$T/out" 2>&1 & G=$!; exec 3> "$T/in"; sleep 0.4; }
 say() { echo "$1" >&3; sleep 0.3; }
 # a guard that does not end by itself is a failure, not a hung test
 finish() {
@@ -34,10 +34,10 @@ start; say "set 50"; say auto; check "auto a peticion" 'ends_auto'; finish
 start; say "set 50"; kill -TERM "$G"; wait "$G"; check "SIGTERM vuelve a AUTO" 'ends_auto'; exec 3>&-
 start; say "set 50"; pkill -9 -P "$G"; sleep 0.8; check "si el trabajador muere, el supervisor pone AUTO" 'ends_auto'; finish
 start; say "set 50"; kill -9 "$G"; wait "$G" 2>/dev/null; sleep 2.2; check "si matan al supervisor, el trabajador pone AUTO" 'ends_auto'; exec 3>&-
-start; say "set 50"; : > "$T/hang"; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do say ping 2>/dev/null; done; rm -f "$T/hang"; sleep 0.5; check "NVML colgada: se mata y AUTO" 'ends_auto'; finish
+start; say "set 50"; : > "$T/hang"; for i in $(seq 1 40); do ends_auto && break; say ping 2>/dev/null; done; check "NVML colgada: se mata y AUTO" 'ends_auto && [ -e "$T/hang" ]'; rm -f "$T/hang"; finish
 start; : > "$T/setfail"; say "set 50"; check "si un ventilador falla, AUTO en los dos" 'ends_auto'; finish
 # curve mode (launchd): no app and no stdin; NVIDIA's AUTO below the band, our steps inside it
-curve() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/notemp" "$T/lost"; echo "$1" > "$T/temp"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1 & G=$!; sleep 0.8; }
+curve() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/notemp" "$T/lost" "$T/readonly" "$T/stuck"; echo "$1" > "$T/temp"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1 & G=$!; sleep 0.8; }
 at() { echo "$1" > "$T/temp"; sleep 0.8; }
 stop() { kill -TERM "$G" 2>/dev/null; wait "$G"; RC=$?; }
 last() { [ "$(tail -2 "$T/log" | tr '\n' ' ')" = "set 0 $1 set 1 $1 " ]; }
@@ -62,4 +62,10 @@ curve 60; : > "$T/notemp"; sleep 1; check "curva: sin temperatura, AUTO y sale" 
 check "curva: sin temperatura sale con error (launchd relanza)" '[ "$RC" != 0 ]'
 curve 40; : > "$T/setfail"; at 60; check "curva: si un ventilador falla, AUTO y sale" 'ends_auto && ! alive'; stop
 check "curva: si la tarjeta no admite escribir, sale sin error (launchd no insiste)" '[ "$RC" = 0 ]'
+# a card that takes no fan writes, with its fans on AUTO: end without error so launchd does not relaunch and wake it
+curve 60; stop; : > "$T/log"; : > "$T/readonly"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1; RC=$?
+check "curva: tarjeta que no admite escribir, sale sin error" '[ "$RC" = 0 ] && [ "$(sets)" = 0 ]'
+: > "$T/stuck"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1; RC=$?
+check "curva: ventilador en manual que no se puede soltar, sale con error (reintenta)" '[ "$RC" != 0 ]'
+rm -f "$T/readonly" "$T/stuck"
 echo "fan guard: $((n-fail))/$n"; [ "$fail" = 0 ]

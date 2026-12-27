@@ -79,6 +79,18 @@ static int restore_auto(void)
     return bad;
 }
 
+/* 1 when every fan answers that the card's own curve drives it */
+static int all_auto(void)
+{
+    for (unsigned i = 0; i < fans; i++) {
+        unsigned policy = 1;
+        alarm(HANG_S);
+        if (n.Policy(dev, i, &policy) || policy != 0) { alarm(0); return 0; }
+    }
+    alarm(0);
+    return 1;
+}
+
 static int warm(void)
 {
     unsigned c = 0;
@@ -146,11 +158,11 @@ static int curve(pid_t supervisor)
 static int worker(pid_t supervisor, int curved)
 {
     if (nvml_up()) return 2;
-    if (restore_auto()) return 3;                              /* clears a manual speed a crash may have left */
+    if (restore_auto()) return all_auto() ? 3 : 1;             /* clears a manual speed a crash may have left */
     printf("listo: %u ventiladores en AUTO\n", fans);
     if (curved) {
         int why = curve(supervisor);
-        return restore_auto() ? 1 : why;
+        return restore_auto() && !all_auto() ? 1 : why;
     }
     char buf[256];
     size_t len = 0;
@@ -205,9 +217,11 @@ int main(int argc, char **argv)
     while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) break;
     child = 0;
     if (WIFEXITED(status) && WEXITSTATUS(status) == 2) return 2;   /* never got to the card */
-    if (nvml_up() || restore_auto()) return 1;
-    puts("automatico de NVIDIA confirmado");
-    if (!curved) return 0;
+    if (nvml_up()) return 1;
+    int bad = restore_auto();
+    if (bad && !all_auto()) return 1;                          /* maybe left manual: fail, so launchd retries */
+    puts(bad ? "la tarjeta no admite escribir; los ventiladores siguen en automatico" : "automatico de NVIDIA confirmado");
+    if (!curved) return bad;
     /* launchd relaunches on a non-zero exit: not when the card refuses the write (3) */
     return WIFEXITED(status) && (WEXITSTATUS(status) == 0 || WEXITSTATUS(status) == 3) ? 0 : 1;
 }
