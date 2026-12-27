@@ -2,6 +2,8 @@
 
 Monitor y controlador supervisado de GPU NVIDIA para macOS Intel con NullMoth. **El código de desarrollo actual reside en [`rm-controller/`](rm-controller/README.md).**
 
+Con el driver **xnu-nvg**: [`rm-controller/nvg/`](rm-controller/nvg/README.md) (solo lectura, por NVML).
+
 ## Candidato 0.17.0
 
 Sobre Carbon 0.15.8 y la revisión validada 0.16.2: conserva dashboard, icono, guard RUSD y Flight Recorder. Añade cadencia adaptativa sin reconectar NVRM, Doctor con telemetría compartida, Gaming Lab y perfiles explícitos. Migración verificada desde 0.16.2. No incluye el descenso directo experimental de 0.15.9.

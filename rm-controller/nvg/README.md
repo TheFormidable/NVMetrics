@@ -1,0 +1,14 @@
+# NVMetrics con el driver xnu-nvg (solo lectura)
+
+El driver xnu-nvg no publica el servicio `NVRM`, así que el agente de `agent/` no lee nada con él.
+`nvmetrics_nvml.c` es un `nvmetrics-agent` alternativo que pide todo a la NVML de NVIDIA
+(`libnvidia-ml.dylib` de xnu-nvg) y escribe el mismo JSON que ya lee la app. Sin cambios en el driver.
+
+```bash
+rm-controller/nvg/Build.command   # pasa test.sh, crea ~/Applications/NVMetrics NVG.app y la abre
+```
+
+- Lee: temperaturas, potencia y límite, relojes, P-state, uso, motivos de freno, RPM y VRAM.
+- Lo que la NVML no conteste sale como `--`.
+- Sin control de ventiladores, Eco, Reposo ni boost.
+- Probado con una NVML falsa (`test.sh`); falta probar en la GPU y compilar la app en el Mac.
