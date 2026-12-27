@@ -1,20 +1,29 @@
-# Ayudante de ventiladores para xnu-nvg (sin instalar, sin probar en tarjeta)
+# Ayudante de ventiladores de NVMetrics NVG
 
-`nvmetrics_fan_guard.c` pone una velocidad manual por la NVML de NVIDIA (`SetFanSpeed_v2`) y vuelve a AUTO
-(`SetDefaultFanSpeed_v2`, comprobado con `GetFanControlPolicy_v2`) si la app se cierra o calla 5 s, la GPU llega a
-75 °C o no da la temperatura, una llamada falla o se cuelga 5 s, llega una señal o muere cualquiera de sus dos
-procesos. `test_fan_guard.sh` lo prueba con una NVML falsa (14/14).
+Curva propia desde 50 °C por la NVML de NVIDIA (`SetFanSpeed_v2`); `nvmetrics_fan_guard.c --curve`, como servicio
+de arranque. Aún **sin probar en tarjeta**.
 
-Límite: si mueren los dos procesos a la vez, o la GPU no responde, el manual queda puesto hasta apagar.
+| Temperatura | Ventiladores |
+|---|---|
+| < 50 °C (o baja hasta 45) | automático de NVIDIA (se paran solos hacia 43) |
+| 50 / 55 / 60 / 65 / 70 °C | 35 / 45 / 55 / 70 / 85 % (cada escalón se suelta 5 °C más abajo) |
+| ≥ 75 °C (hasta volver a 70) | automático de NVIDIA |
 
-## Falta para poder usarlo (nada de esto está hecho)
+Vuelve a automático si se para, falla una llamada, no da temperatura, se cuelga 5 s o muere uno de sus dos procesos.
+Si mueren los dos a la vez o la GPU no responde, la velocidad queda puesta hasta apagar.
 
-1. **Excepción a la norma del 17-dic (decide Isaac).** Escribir ventiladores pide root, y nuestro runtime rechaza
-   todo root que no sea de Apple (`xnu-nvg/native/nvg_root.h`, `nvg_root_refused()`, usada por `rmt_xnvg.c` y
-   `nvrm_backend.c`). El cambio: admitir además un único ejecutable,
-   `/Library/PrivilegedHelperTools/org.nvmetrics.nvg/nvmetrics-fan-guard`, solo si `proc_pidpath` da esa ruta
-   exacta, el fichero y sus carpetas son de root y nadie más puede escribirlos, y su firma es válida (`CS_VALID`).
-2. Instalar en esa carpeta, propiedad de root, el ayudante y copias de `libnvidia-ml.dylib` y `libnvg_vulkan.dylib`
-   (un proceso root nunca debe cargar librerías desde una carpeta del usuario).
-3. Un servicio launchd a demanda y el botón en la app.
-4. Primera prueba con Isaac delante: comprobar que la RTX 5050 acepta la escritura y la vuelta a AUTO.
+    ./fan-install.command                    # instalar (pide contraseña)
+    ./fan-uninstall.command                  # quitar y volver al automático
+    ./fan-install.command --solo-construir   # solo comprobar que construye y lee
+
+Registro: `/Library/Logs/org.nvmetrics.nvg.fan.log`.
+
+## Root
+
+Excepción aprobada por Isaac el 27-dic, en `xnu-nvg/native/nvg_root.h` (commit c2c4825): solo el ejecutable
+`/Library/PrivilegedHelperTools/org.nvmetrics.nvg/nvmetrics-fan-guard`, con firma válida y él y sus carpetas de root
+sin escritura para nadie más. Es espacio de usuario: no toca los kexts ni pide reiniciar. El binario solo llama a
+ventiladores y temperatura (la NVML de NVIDIA hace además sus consultas internas al abrirse).
+
+Pruebas: `test_fan_guard.sh` (NVML falsa, 33/33) y `xnu-nvg/native/tests/test_root_fan.sh` (36/36).
+Sin comprobar: que la RTX 5050 acepte la escritura, el consumo en reposo con el servicio vivo y dormir/despertar.

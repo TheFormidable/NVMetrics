@@ -5,10 +5,10 @@ trap '' PIPE
 H=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 CC=${CC:-cc}; L="-ldl"; [ "$(uname -s)" = Darwin ] && L=""
 $CC -std=c11 -Wall -Wextra -Werror -shared -fPIC "$H/fake_nvml_fan.c" -o "$T/fake.so" || exit 1
-$CC -std=c11 -Wall -Wextra -Werror -DNVG_FAN_TEST -DHEARTBEAT_MS=1500 -DHANG_S=2 "$H/nvmetrics_fan_guard.c" -o "$T/guard" $L || exit 1
+$CC -std=c11 -Wall -Wextra -Werror -DNVG_FAN_TEST -DHEARTBEAT_MS=1500 -DHANG_S=2 -DCURVE_MS=300 "$H/nvmetrics_fan_guard.c" -o "$T/guard" $L || exit 1
 export NVMETRICS_NVML="$T/fake.so" FAKE_DIR="$T" FAKE_LOG="$T/log"
 n=0; fail=0
-start() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/in"; mkfifo "$T/in"; "$T/guard" < "$T/in" > "$T/out" 2>&1 & G=$!; exec 3> "$T/in"; sleep 0.4; }
+start() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/temp" "$T/notemp" "$T/lost" "$T/in"; mkfifo "$T/in"; "$T/guard" < "$T/in" > "$T/out" 2>&1 & G=$!; exec 3> "$T/in"; sleep 0.4; }
 say() { echo "$1" >&3; sleep 0.3; }
 finish() { exec 3>&-; wait "$G"; RC=$?; }
 check() { n=$((n+1)); if ! eval "$2"; then fail=$((fail+1)); echo "FALLA: $1"; echo "-- log"; cat "$T/log"; echo "-- out"; cat "$T/out"; fi; }
@@ -30,4 +30,30 @@ start; say "set 50"; pkill -9 -P "$G"; sleep 0.8; check "si el trabajador muere,
 start; say "set 50"; kill -9 "$G"; wait "$G" 2>/dev/null; sleep 2.2; check "si matan al supervisor, el trabajador pone AUTO" 'ends_auto'; exec 3>&-
 start; say "set 50"; : > "$T/hang"; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do say ping 2>/dev/null; done; rm -f "$T/hang"; sleep 0.5; check "NVML colgada: se mata y AUTO" 'ends_auto'; finish
 start; : > "$T/setfail"; say "set 50"; check "si un ventilador falla, AUTO en los dos" 'ends_auto'; finish
+# curve mode (launchd): no app and no stdin; NVIDIA's AUTO below the band, our steps inside it
+curve() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/notemp" "$T/lost"; echo "$1" > "$T/temp"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1 & G=$!; sleep 0.8; }
+at() { echo "$1" > "$T/temp"; sleep 0.8; }
+stop() { kill -TERM "$G" 2>/dev/null; wait "$G"; RC=$?; }
+last() { [ "$(tail -2 "$T/log" | tr '\n' ' ')" = "set 0 $1 set 1 $1 " ]; }
+alive() { kill -0 "$G" 2>/dev/null; }
+
+curve 49; check "curva: por debajo de 50 no escribe y sigue viva" '[ "$(sets)" = 0 ] && alive'; stop
+curve 50; check "curva: a 50 arranca al 35" 'last 35'
+check "curva: deja escrito cada cambio" 'grep -q "curva: 50 C -> 35 %" "$T/out"'
+at 46; check "curva: histeresis, a 46 sigue al 35 sin reescribir" '[ "$(sets)" = 2 ] && last 35'
+at 45; check "curva: a 45 devuelve el AUTO de NVIDIA" 'ends_auto && alive'
+at 49; check "curva: tras soltar no vuelve hasta 50" '[ "$(sets)" = 2 ]'
+at 62; check "curva: a 62 va al 55" 'last 55'
+at 56; check "curva: a 56 aun 55" 'last 55'
+at 55; check "curva: a 55 baja al 45" 'last 45'
+at 76; check "curva: a 75 o mas manda NVIDIA y sigue viva" 'ends_auto && alive'
+at 71; check "curva: a 71 todavia manda NVIDIA" 'ends_auto'
+at 70; check "curva: a 70 retoma al 85" 'last 85'
+: > "$T/lost"; : > "$T/log"; sleep 0.8; check "curva: si la tarjeta vuelve sola a AUTO, reescribe" 'last 85'
+stop; check "curva: SIGTERM vuelve a AUTO" 'ends_auto'
+check "curva: al parar deja escrito que AUTO quedo confirmado" 'tail -1 "$T/out" | grep -q "automatico de NVIDIA confirmado"'
+curve 60; : > "$T/notemp"; sleep 1; check "curva: sin temperatura, AUTO y sale" 'ends_auto && ! alive'; stop
+check "curva: sin temperatura sale con error (launchd relanza)" '[ "$RC" != 0 ]'
+curve 40; : > "$T/setfail"; at 60; check "curva: si un ventilador falla, AUTO y sale" 'ends_auto && ! alive'; stop
+check "curva: si la tarjeta no admite escribir, sale sin error (launchd no insiste)" '[ "$RC" = 0 ]'
 echo "fan guard: $((n-fail))/$n"; [ "$fail" = 0 ]

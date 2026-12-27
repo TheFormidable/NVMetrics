@@ -1,5 +1,6 @@
 /* Stand-in NVML for the fan guard test: two fans, every write logged to $FAKE_LOG.
- * Files that change behaviour: $FAKE_DIR/hot (90 C), hang (temperature never returns), setfail (fan 1 refuses). */
+ * Files that change behaviour: $FAKE_DIR/temp (degrees), hot (90 C), hang (temperature never returns), notemp (the
+ * read fails), setfail (fan 1 refuses), lost (once: the card drops back to AUTO by itself). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -23,7 +24,12 @@ int nvmlDeviceGetTemperature(void *d, int s, unsigned *v)
 {
     (void)d; (void)s;
     while (has("hang")) sleep(1);
+    if (has("notemp")) return 999;
     *v = has("hot") ? 90 : 45;
+    char p[512];
+    snprintf(p, sizeof p, "%s/temp", getenv("FAKE_DIR"));
+    FILE *f = fopen(p, "r");
+    if (f) { if (fscanf(f, "%u", v) != 1) *v = 45; fclose(f); }
     return 0;
 }
 int nvmlDeviceSetFanSpeed_v2(void *d, unsigned fan, unsigned pct)
@@ -33,4 +39,15 @@ int nvmlDeviceSetFanSpeed_v2(void *d, unsigned fan, unsigned pct)
     policy[fan] = 1; logf_("set", fan, pct); return 0;
 }
 int nvmlDeviceSetDefaultFanSpeed_v2(void *d, unsigned fan) { (void)d; policy[fan] = 0; logf_("auto", fan, 0); return 0; }
-int nvmlDeviceGetFanControlPolicy_v2(void *d, unsigned fan, unsigned *p) { (void)d; *p = (unsigned)policy[fan]; return 0; }
+int nvmlDeviceGetFanControlPolicy_v2(void *d, unsigned fan, unsigned *p)
+{
+    (void)d;
+    if (has("lost")) {
+        char path[512];
+        snprintf(path, sizeof path, "%s/lost", getenv("FAKE_DIR"));
+        unlink(path);
+        policy[0] = policy[1] = 0;
+    }
+    *p = (unsigned)policy[fan];
+    return 0;
+}

@@ -1,6 +1,8 @@
 /* nvmetrics_fan_guard.c: manual fan speed for the xnu-nvg driver through NVIDIA's NVML, always falling back to the
- * card's own control (AUTO). NOT INSTALLED and not run on any card yet: see FAN-GUARD.md.
+ * card's own control (AUTO). See FAN-GUARD.md for how it is installed and what has been checked.
  *   stdin: "set <30..100>", "auto", "ping". While manual, the app must send a line at least every HEARTBEAT_MS.
+ *   --curve (launchd, no stdin): our own curve from CURVE[0] C up, with hysteresis; AUTO below it and from
+ *     TEMP_LIMIT C (until TEMP_RESUME C). Only the temperature is read, every CURVE_MS, over one NVML session.
  * AUTO is restored on: end of stdin, silence, a warm card (>= TEMP_LIMIT C or unreadable), any NVML failure, a hung
  * NVML call, SIGINT/TERM/HUP, and the death of either of the two processes (supervisor and worker). */
 #define _DEFAULT_SOURCE
@@ -21,9 +23,16 @@
 #ifndef HANG_S
 #define HANG_S 5             /* one NVML call longer than this kills the process; the other one restores AUTO */
 #endif
+#ifndef CURVE_MS
+#define CURVE_MS 2000        /* a live reader at 2 s lets the card reach P8 */
+#endif
 #define TEMP_LIMIT 75
+#define TEMP_RESUME 70
+#define HYST 5
 #define FAN_MIN 30
-#define NVML_PATH "/Library/PrivilegedHelperTools/org.nvmetrics.nvg/libnvidia-ml.dylib"
+#define NVML_PATH "/Library/PrivilegedHelperTools/org.nvmetrics.nvg/build/libnvidia-ml.dylib"
+static const struct { unsigned c, pct; } CURVE[] = { { 50, 35 }, { 55, 45 }, { 60, 55 }, { 65, 70 }, { 70, 85 } };
+#define STEPS ((int)(sizeof CURVE / sizeof *CURVE))
 
 typedef void *dev_t_;
 static struct {
@@ -103,11 +112,46 @@ static int command(const char *line, int *manual)
     return 1;
 }
 
-static int worker(pid_t supervisor)
+/* 0 stopped cleanly, 1 lost the temperature (start again), 3 the card does not take fan writes (leave it alone) */
+static int curve(pid_t supervisor)
+{
+    int step = -1, hot = 0;                                    /* step -1: NVIDIA's AUTO */
+    while (getppid() == supervisor) {
+        unsigned c = 0, policy = 1;
+        alarm(HANG_S);
+        if (n.Temp(dev, 0, &c)) return 1;
+        int was = step;
+        hot = hot ? c > TEMP_RESUME : c >= TEMP_LIMIT;
+        if (hot) step = -1;
+        else {
+            while (step + 1 < STEPS && c >= CURVE[step + 1].c) step++;
+            while (step >= 0 && c + HYST <= CURVE[step].c) step--;
+        }
+        int write = step != was;
+        if (!write && step >= 0 && (n.Policy(dev, 0, &policy) || policy == 0)) write = 1;   /* the card went back by itself */
+        if (write && step < 0) {
+            if (restore_auto()) return 3;
+            printf("curva: %u C -> automatico de NVIDIA\n", c);
+        } else if (write) {
+            for (unsigned i = 0; i < fans; i++)
+                if (n.Set(dev, i, CURVE[step].pct)) { printf("fallo al escribir el ventilador %u\n", i); return 3; }
+            printf("curva: %u C -> %u %%\n", c, CURVE[step].pct);
+        }
+        alarm(0);
+        usleep(CURVE_MS * 1000);
+    }
+    return 0;
+}
+
+static int worker(pid_t supervisor, int curved)
 {
     if (nvml_up()) return 2;
-    if (restore_auto()) return 1;                              /* clears a manual speed a crash may have left */
+    if (restore_auto()) return 3;                              /* clears a manual speed a crash may have left */
     printf("listo: %u ventiladores en AUTO\n", fans);
+    if (curved) {
+        int why = curve(supervisor);
+        return restore_auto() ? 1 : why;
+    }
     char buf[256];
     size_t len = 0;
     int manual = 0, run = 1;
@@ -138,13 +182,19 @@ static int worker(pid_t supervisor)
 static volatile sig_atomic_t child;
 static void stop_child(int sig) { (void)sig; if (child > 0) kill(child, SIGTERM); }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    int curved = argc > 1 && !strcmp(argv[1], "--curve");
+#ifndef NVG_FAN_TEST   /* as root, nothing in the environment chooses what the runtime loads */
+    static char *none[] = { NULL };
+    extern char **environ;
+    environ = none;
+#endif
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGPIPE, SIG_IGN);                                  /* a gone app must not kill whoever restores */
     pid_t self = getpid(), pid = fork();                       /* before NVML: each process opens its own */
     if (pid < 0) return 2;
-    if (!pid) return worker(self);
+    if (!pid) return worker(self, curved);
     child = pid;
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -154,6 +204,9 @@ int main(void)
     while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) break;
     child = 0;
     if (WIFEXITED(status) && WEXITSTATUS(status) == 2) return 2;   /* never got to the card */
-    if (nvml_up()) return 1;
-    return restore_auto();
+    if (nvml_up() || restore_auto()) return 1;
+    puts("automatico de NVIDIA confirmado");
+    if (!curved) return 0;
+    /* launchd relaunches on a non-zero exit: not when the card refuses the write (3) */
+    return WIFEXITED(status) && (WEXITSTATUS(status) == 0 || WEXITSTATUS(status) == 3) ? 0 : 1;
 }
