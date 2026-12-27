@@ -1,6 +1,6 @@
 #!/bin/bash
 # nvg/Build.command: NVMetrics for the xnu-nvg driver, read only: builds "NVMetrics NVG.app" in ~/Applications and
-# opens it. No sudo, no service, writes nothing to the GPU. Needs xcrun (clang, swiftc) and xnu-nvg's NVML (xnvg cuda).
+# opens it (--sin-abrir: builds and reads once, opens nothing). No sudo, no service, writes nothing to the GPU. Needs xcrun (clang, swiftc) and xnu-nvg's NVML (xnvg cuda).
 set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/.." && pwd); B=$(mktemp -d); trap 'rm -rf "$B"' EXIT
 "$H/test.sh"
@@ -26,4 +26,4 @@ PLIST
 codesign --force --sign - "$C/Resources/nvmetrics-agent"; codesign --force --sign - "$B/app"
 mkdir -p "$HOME/Applications"; rm -rf "$APP"; mv "$B/app" "$APP"
 echo "--- una lectura:"; "$APP/Contents/Resources/nvmetrics-agent" watch 500 </dev/null | head -1 || true
-open "$APP"
+[ "${1:-}" = --sin-abrir ] || open "$APP"

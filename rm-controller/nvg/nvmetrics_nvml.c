@@ -79,7 +79,11 @@ static void sample(void)
     struct field f = { .id = 82 };                                                   /* NVML_FI_DEV_MEMORY_TEMP */
     rc = n.Fields(dev, 1, &f);
     uint_("temp_mem_c", rc || f.rc || !(unsigned)f.value, (unsigned)f.value);
-    fprintf(out, ",\"temp_board_c\":null,\"power_avg_w\":null");
+    fprintf(out, ",\"temp_board_c\":null");
+    struct field a = { .id = 185 };                                                  /* NVML_FI_DEV_POWER_AVERAGE, mW */
+    rc = n.Fields(dev, 1, &a);
+    if (rc || a.rc || !(unsigned)a.value) fprintf(out, ",\"power_avg_w\":null");
+    else fprintf(out, ",\"power_avg_w\":%.2f", (unsigned)a.value / 1000.0);
     rc = n.Power(dev, &v);
     if (rc) fprintf(out, ",\"power_w\":null"); else fprintf(out, ",\"power_w\":%.2f", v / 1000.0);
     rc = n.Limit(dev, &v);
