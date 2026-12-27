@@ -48,6 +48,9 @@ struct NVMetricsApp: App {
         Window("Comportamiento AUTO", id: "firmware-curve") {
             FirmwareCurveView().environmentObject(recorder)
         }.windowResizability(.contentSize)
+        Window("NVMetrics Gráficas", id: "history") {
+            HistoryView()
+        }
         Window("NVMetrics Doctor", id: "doctor") {
             DoctorView().environmentObject(agent)
         }

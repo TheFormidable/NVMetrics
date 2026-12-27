@@ -40,25 +40,40 @@ extension Sample {
         return r
     }
 
-    var overlayLines: [String] {
+    func overlayLines(_ items: Set<String>, _ frames: FrameStats?) -> [String] {
         let rpm = fan_rpm.map { $0.max().map(String.init) ?? "0" } ?? "--"
         func gib(_ v: Int?) -> String { Fmt.num(v.map { Double($0) / 1024 }, 1) }
-        return [
-            "GPU \(Fmt.num(temp_gpu_c))°  VRAM \(Fmt.num(temp_mem_c))°  \(rpm) RPM",
-            "\(Fmt.int(util_gpu_pct)) %  \(Fmt.int(clock_gpu_mhz))/\(Fmt.int(clock_mem_mhz)) MHz  \(Fmt.num(power_w)) W",
-            "VRAM \(gib(vram_used_mib)) G  CPU \(Fmt.int(cpu_pct)) %  RAM \(gib(ram_used_mib)) G",
-        ]
+        var lines: [String] = []
+        if items.contains("fps") {
+            if let f = frames { lines.append("\(Fmt.num(f.fps)) FPS  \(Fmt.num(f.ms, 1)) ms  1% \(Fmt.num(f.lowMs, 1)) ms  \(f.app)") }
+            else { lines.append("-- FPS") }
+        }
+        if items.contains("temps") { lines.append("GPU \(Fmt.num(temp_gpu_c))°  VRAM \(Fmt.num(temp_mem_c))°  \(rpm) RPM") }
+        if items.contains("load") {
+            lines.append("\(Fmt.int(util_gpu_pct)) %  \(Fmt.int(clock_gpu_mhz))/\(Fmt.int(clock_mem_mhz)) MHz  \(Fmt.num(power_w)) W")
+        }
+        if items.contains("mem") {
+            lines.append("VRAM \(gib(vram_used_mib)) G  CPU \(Fmt.int(cpu_pct)) %  RAM \(gib(ram_used_mib)) G")
+        }
+        return lines
     }
 
     static let csvHeader = "t_ms,temp_gpu_c,temp_mem_c,temp_board_c,fan_rpm,fan_pct,power_w,power_limit_w,clock_gpu_mhz,"
-        + "clock_mem_mhz,pstate,util_gpu_pct,util_mem_pct,vram_used_mib,cpu_pct,ram_used_mib"
-    var csvLine: String {
+        + "clock_mem_mhz,pstate,util_gpu_pct,util_mem_pct,vram_used_mib,cpu_pct,ram_used_mib,fps,frame_ms,frame_low_ms"
+    func csvLine(_ f: FrameStats?) -> String {
         func d(_ v: Double?) -> String { v.map { String($0) } ?? "" }
         func i(_ v: Int?) -> String { v.map { String($0) } ?? "" }
         return [String(format: "%.0f", t), d(temp_gpu_c), d(temp_mem_c), d(temp_board_c), i(fan_rpm.map { $0.max() ?? 0 }),
                 i(fan_pct), d(power_w), d(power_limit_w), i(clock_gpu_mhz), i(clock_mem_mhz), i(pstate), i(util_gpu_pct),
-                i(util_mem_pct), i(vram_used_mib), i(cpu_pct), i(ram_used_mib)].joined(separator: ",")
+                i(util_mem_pct), i(vram_used_mib), i(cpu_pct), i(ram_used_mib), d(f?.fps), d(f?.ms), d(f?.lowMs)]
+            .joined(separator: ",")
     }
+}
+
+/// one reading of the long history (up to two hours at one a second)
+struct Reading {
+    var sample: Sample
+    var frames: FrameStats?
 }
 
 /// Publishes only when a switch changes, never per reading, so the menu that observes it is not rebuilt under the pointer.
@@ -72,6 +87,18 @@ final class Monitor: ObservableObject {
     @Published var corner = UserDefaults.standard.integer(forKey: "nvmetrics.overlay.corner") {
         didSet { UserDefaults.standard.set(corner, forKey: "nvmetrics.overlay.corner"); show(last) }
     }
+    static let items = [("fps", "FPS y tiempos de cuadro"), ("graph", "Gráfica de tiempos de cuadro"),
+                        ("temps", "Temperaturas y ventiladores"), ("load", "Uso, relojes y vatios"), ("mem", "Memoria y CPU")]
+    @Published var items = Set(UserDefaults.standard.stringArray(forKey: "nvmetrics.overlay.items") ?? ["fps", "temps", "load", "mem"]) {
+        didSet { UserDefaults.standard.set(items.sorted(), forKey: "nvmetrics.overlay.items"); show(last) }
+    }
+    @Published var fpsLimit = UserDefaults.standard.integer(forKey: "nvmetrics.fps.limit") {
+        didSet { UserDefaults.standard.set(fpsLimit, forKey: "nvmetrics.fps.limit"); Frames.shared.setLimit(fpsLimit) }
+    }
+    private(set) var history: [Reading] = []
+    private(set) weak var agent: Agent?
+    private var frames: FrameStats?
+    private var frameTimes: [Double] = []
     @Published private(set) var logFile: URL?
     private var log: FileHandle?
     private var panel: NSPanel?
@@ -80,14 +107,24 @@ final class Monitor: ObservableObject {
 
     func start(agent: Agent) {
         guard subscription == nil else { return }
+        self.agent = agent
+        Frames.shared.setLimit(fpsLimit)
+        Hotkeys.shared.start()
         subscription = agent.$latest.sink { [weak self] s in MainActor.assumeIsolated { self?.take(s) } }
     }
 
     private func take(_ s: Sample?) {
         last = s
+        if let s {
+            frames = Frames.shared.read()
+            frameTimes.append(frames?.ms ?? 0)
+            if frameTimes.count > 60 { frameTimes.removeFirst(frameTimes.count - 60) }
+            history.append(Reading(sample: s, frames: frames))
+            if history.count > 7_200 { history.removeFirst(history.count - 7_200) }
+        }
         show(s)
         if let s, let log {
-            do { try log.write(contentsOf: Data((s.csvLine + "\n").utf8)) } catch { toggleLog() }
+            do { try log.write(contentsOf: Data((s.csvLine(frames) + "\n").utf8)) } catch { toggleLog() }
         }
     }
 
@@ -109,7 +146,8 @@ final class Monitor: ObservableObject {
         guard overlay, let s else { panel?.orderOut(nil); return }
         let p = panel ?? makePanel()
         panel = p
-        let view = NSHostingView(rootView: OverlayView(lines: s.overlayLines))
+        let view = NSHostingView(rootView: OverlayView(lines: s.overlayLines(items, frames),
+                                                       graph: items.contains("graph") ? frameTimes : []))
         let size = view.fittingSize
         p.contentView = view
         guard let area = NSScreen.main?.visibleFrame else { return }
@@ -130,8 +168,12 @@ final class Monitor: ObservableObject {
 
 private struct OverlayView: View {
     let lines: [String]
+    let graph: [Double]      // frame time in ms, one point per reading
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) { ForEach(lines, id: \.self) { Text($0) } }
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(lines, id: \.self) { Text($0) }
+            if graph.count > 1 { FrameGraph(values: graph).stroke(Theme.green, lineWidth: 1).frame(width: 240, height: 32) }
+        }
             .font(.system(size: 12, weight: .semibold, design: .monospaced))
             .foregroundStyle(Theme.green)
             .padding(8)
@@ -140,7 +182,20 @@ private struct OverlayView: View {
     }
 }
 
-/// the switches, for the Ajustes page
+private struct FrameGraph: Shape {
+    let values: [Double]
+    func path(in r: CGRect) -> Path {
+        let top = max(values.max() ?? 0, 33.4)
+        var p = Path()
+        for (i, v) in values.enumerated() {
+            let at = CGPoint(x: r.minX + r.width * CGFloat(i) / CGFloat(values.count - 1), y: r.maxY - r.height * CGFloat(v / top))
+            if i == 0 { p.move(to: at) } else { p.addLine(to: at) }
+        }
+        return p
+    }
+}
+
+/// the switches, for the Panel page
 struct MonitorCard: View {
     @ObservedObject private var monitor = Monitor.shared
     var body: some View {
@@ -149,6 +204,15 @@ struct MonitorCard: View {
             Picker("Esquina", selection: $monitor.corner) {
                 ForEach(Monitor.corners.indices, id: \.self) { Text(Monitor.corners[$0]).tag($0) }
             }
+            ForEach(Monitor.items, id: \.0) { item in
+                Toggle(item.1, isOn: Binding(get: { monitor.items.contains(item.0) }, set: {
+                    if $0 { monitor.items.insert(item.0) } else { monitor.items.remove(item.0) }
+                }))
+            }
+            Picker("Límite de FPS", selection: $monitor.fpsLimit) {
+                ForEach(Frames.limits, id: \.self) { Text($0 == 0 ? "Sin límite" : "\($0)").tag($0) }
+            }
+            Text("Atajos: ⌃⌥⌘O panel · ⌃⌥⌘R registro · ⌃⌥⌘P siguiente perfil").foregroundStyle(.secondary)
             HStack {
                 Button(monitor.logFile == nil ? "Empezar registro CSV" : "Parar registro") { monitor.toggleLog() }
                 if let url = monitor.logFile {

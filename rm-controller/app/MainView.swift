@@ -9,7 +9,7 @@ struct MainView: View {
     @Environment(\.openWindow) private var openWindow
     @AppStorage("nvmetrics.dashboard.skin") private var skin = "dark"
     @State private var page = "Resumen"
-    private let pages = ["Resumen", "Ventiladores", "Diagnóstico", "Ajustes"]
+    private let pages = ["Resumen", "Panel", "Ventiladores", "Diagnóstico", "Ajustes"]
     private var th: Theme { Theme(scheme: skin == "light" ? .light : .dark) }
     private var s: Sample? { agent.latest }
 
@@ -21,7 +21,13 @@ struct MainView: View {
                 VStack(spacing: 10) {
                     warnings
                     switch page {
+                    case "Panel":
+                        Button("Gráficas…") { openWindow(id: "history"); NSApp.activate(ignoringOtherApps: true) }
+                        MonitorCard()
+                        ProfilesCard()
+                        TuneCard(sample: s)
                     case "Ventiladores":
+                        CurveEditorCard()
                         fanPanel
                         FanGuardCard().fixedSize(horizontal: false, vertical: true)
                         FanCurveCard().fixedSize(horizontal: false, vertical: true)
@@ -30,7 +36,6 @@ struct MainView: View {
                         HealthCard(health: s?.health, hasReadings: s != nil)
                         details
                     case "Ajustes":
-                        MonitorCard()
                         BoostCard()
                         Button("Gaming Lab y perfiles…") { openWindow(id: "gaming-lab"); NSApp.activate(ignoringOtherApps: true) }
                         details
@@ -466,6 +471,7 @@ struct MenuContent: View {
         }
         Toggle("Panel en pantalla", isOn: $monitor.overlay)
         Button(monitor.logFile == nil ? "Empezar registro CSV" : "Parar registro CSV") { monitor.toggleLog() }
+        Button("Gráficas…") { openWindow(id: "history"); NSApp.activate(ignoringOtherApps: true) }
         Button("Abrir NVMetrics") { openWindow(id: "main-carbon"); NSApp.activate(ignoringOtherApps: true) }
             .keyboardShortcut("o")
         Button("Diagnóstico…") { openWindow(id: "doctor"); NSApp.activate(ignoringOtherApps: true) }

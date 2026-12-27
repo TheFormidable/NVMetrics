@@ -13,3 +13,11 @@ rm-controller/nvg/Build.command   # pasa test.sh, crea ~/Applications/NVMetrics 
 - Lo que la NVML no conteste sale como `--`.
 - Sin control de ventiladores, Eco, Reposo ni boost.
 - `test.sh` prueba con una NVML falsa.
+
+## Panel (rm-controller/app)
+
+- Menú o pestaña «Panel»: panel en pantalla, perfiles, límite de FPS, gráficas de hasta 2 h y registro CSV en
+  `~/Library/Logs/NVMetrics`. Atajos ⌃⌥⌘O, ⌃⌥⌘R y ⌃⌥⌘P.
+- FPS y tiempos de cuadro necesitan un driver con `metal/core/nvg_present_tick.h` (rama claude/project-thread-3knjfz).
+- Curva de ventiladores: pestaña «Ventiladores» (ver FAN-GUARD.md).
+- `nvmetrics_tune.c` (potencia, temperatura, relojes): sin instalar ni activar. `test_tune.sh`.
