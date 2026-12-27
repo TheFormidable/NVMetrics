@@ -10,7 +10,13 @@ export NVMETRICS_NVML="$T/fake.so" FAKE_DIR="$T" FAKE_LOG="$T/log"
 n=0; fail=0
 start() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/temp" "$T/notemp" "$T/lost" "$T/in"; mkfifo "$T/in"; "$T/guard" < "$T/in" > "$T/out" 2>&1 & G=$!; exec 3> "$T/in"; sleep 0.4; }
 say() { echo "$1" >&3; sleep 0.3; }
-finish() { exec 3>&-; wait "$G"; RC=$?; }
+# a guard that does not end by itself is a failure, not a hung test
+finish() {
+  exec 3>&-
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do kill -0 "$G" 2>/dev/null || break; sleep 0.2; done
+  if kill -0 "$G" 2>/dev/null; then n=$((n+1)); fail=$((fail+1)); echo "FALLA: el ayudante no sale al cerrarse la entrada"; pkill -9 -P "$G"; kill -9 "$G"; fi
+  wait "$G" 2>/dev/null; RC=$?
+}
 check() { n=$((n+1)); if ! eval "$2"; then fail=$((fail+1)); echo "FALLA: $1"; echo "-- log"; cat "$T/log"; echo "-- out"; cat "$T/out"; fi; }
 ends_auto() { [ "$(tail -2 "$T/log" | tr '\n' ' ')" = "auto 0 0 auto 1 0 " ]; }
 sets() { grep -c '^set' "$T/log"; }

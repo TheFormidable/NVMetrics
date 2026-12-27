@@ -8,7 +8,7 @@
 #define _DEFAULT_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
-#include <poll.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -156,12 +156,13 @@ static int worker(pid_t supervisor, int curved)
     size_t len = 0;
     int manual = 0, run = 1;
     long long heard = now_ms();
+    /* no poll(): on macOS it may never report that the writer of a named pipe is gone */
+    fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL) | O_NONBLOCK);
     while (run && getppid() == supervisor) {
         alarm(HANG_S);
         if (manual && (warm() || now_ms() - heard > HEARTBEAT_MS)) break;
-        struct pollfd pfd = { .fd = STDIN_FILENO, .events = POLLIN };
-        if (poll(&pfd, 1, 300) <= 0) continue;
         ssize_t got = read(STDIN_FILENO, buf + len, sizeof buf - 1 - len);
+        if (got < 0 && (errno == EAGAIN || errno == EINTR)) { usleep(100000); continue; }
         if (got <= 0) break;
         heard = now_ms();
         len += (size_t)got;
