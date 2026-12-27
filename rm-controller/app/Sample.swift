@@ -30,6 +30,28 @@ struct Sample: Decodable, Equatable {
     var health: Health?            // null or missing: the driver has no health counters (before 3.0) or an older agent
     var boost: BoostState?         // only with "watch --control"
     var protect: ProtectState?     // only with "watch --control" (the app always runs it that way)
+    // xnu-nvg agent only (nvg/nvmetrics_nvml.c): the rest of what NVML and macOS report
+    var fan_pct: Int?
+    var pcie_gen: Int?
+    var pcie_width: Int?
+    var energy_total_wh: Double?
+    var cpu_pct: Int?
+    var ram_used_mib: Int?
+    var ram_total_mib: Int?
+    var power_min_w: Double?
+    var power_max_w: Double?
+    var power_default_w: Double?
+    var temp_max_c: Int?
+    var temp_slowdown_c: Int?
+    var temp_shutdown_c: Int?
+    var clock_gpu_max_mhz: Int?
+    var clock_mem_max_mhz: Int?
+    var offset_gpu_mhz: Int?
+    var offset_gpu_min_mhz: Int?
+    var offset_gpu_max_mhz: Int?
+    var offset_mem_mhz: Int?
+    var offset_mem_min_mhz: Int?
+    var offset_mem_max_mhz: Int?
 
     var date: Date { Date(timeIntervalSince1970: t / 1000) }
 

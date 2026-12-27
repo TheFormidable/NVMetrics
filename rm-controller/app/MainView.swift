@@ -26,9 +26,11 @@ struct MainView: View {
                         FanGuardCard().fixedSize(horizontal: false, vertical: true)
                         FanCurveCard().fixedSize(horizontal: false, vertical: true)
                     case "Diagnóstico":
+                        AllReadingsCard(sample: s)
                         HealthCard(health: s?.health, hasReadings: s != nil)
                         details
                     case "Ajustes":
+                        MonitorCard()
                         BoostCard()
                         Button("Gaming Lab y perfiles…") { openWindow(id: "gaming-lab"); NSApp.activate(ignoringOtherApps: true) }
                         details
@@ -439,6 +441,7 @@ struct MenuContent: View {
     /// that a new reading does not rebuild the items under the pointer and move the highlight (MenuHold.swift).
     let agent: Agent
     @EnvironmentObject var menu: MenuHold<MenuLines>
+    @ObservedObject private var monitor = Monitor.shared
     @Environment(\.openWindow) private var openWindow
 
     init(agent: Agent) {
@@ -461,6 +464,8 @@ struct MenuContent: View {
         Picker("Rendimiento de la GPU", selection: Binding(get: { lines.boost }, set: { agent.boostMode = $0 })) {
             ForEach(BoostMode.allCases, id: \.self) { m in Text(m.label).tag(m) }
         }
+        Toggle("Panel en pantalla", isOn: $monitor.overlay)
+        Button(monitor.logFile == nil ? "Empezar registro CSV" : "Parar registro CSV") { monitor.toggleLog() }
         Button("Abrir NVMetrics") { openWindow(id: "main-carbon"); NSApp.activate(ignoringOtherApps: true) }
             .keyboardShortcut("o")
         Button("Diagnóstico…") { openWindow(id: "doctor"); NSApp.activate(ignoringOtherApps: true) }

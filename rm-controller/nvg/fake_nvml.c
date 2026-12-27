@@ -36,3 +36,16 @@ int nvmlDeviceGetFieldValues(void *d, int n, struct field *f)
     if (f->id == 186 && getenv("FAKE_NVML_NOINSTANT")) f->rc = 3;
     return 0;
 }
+int nvmlDeviceGetFanSpeed_v2(void *d, unsigned f, unsigned *v) { (void)d; (void)f; *v = 30; return 0; }
+int nvmlDeviceGetPowerManagementLimitConstraints(void *d, unsigned *a, unsigned *b) { (void)d; *a = 100000; *b = 130000; return 0; }
+int nvmlDeviceGetTemperatureThreshold(void *d, int t, unsigned *v) { (void)d; *v = t == 0 ? 92 : t == 1 ? 89 : 87; return 0; }
+int nvmlDeviceGetCurrPcieLinkGeneration(void *d, unsigned *v) { (void)d; *v = 4; return 0; }
+int nvmlDeviceGetCurrPcieLinkWidth(void *d, unsigned *v) { (void)d; *v = 8; return 0; }
+struct offset { unsigned version; int type, pstate, mhz, min, max; };
+int nvmlDeviceGetClockOffsets(void *d, struct offset *c)
+{
+    (void)d;
+    if (c->version != (sizeof *c | 1u << 24) || c->pstate) return 2;
+    c->mhz = 0; c->min = c->type ? -2000 : -1000; c->max = c->type ? 6000 : 1000;
+    return 0;
+}

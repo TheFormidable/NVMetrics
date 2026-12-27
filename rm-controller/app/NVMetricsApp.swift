@@ -28,6 +28,7 @@ struct NVMetricsApp: App {
                 // the menu's protection line depends on reposo, so it is read at launch too, not only with the window
                 .onAppear {
                     agent.start(); controls.refresh()
+                    Monitor.shared.start(agent: agent)
                     recorder.start(agent: agent, controls: controls, fanGuard: fanGuard)
                     menu.start(agent: agent, controls: controls)
                 }

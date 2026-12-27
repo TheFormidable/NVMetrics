@@ -11,7 +11,8 @@ one=$("$T/agent" watch 100 --control </dev/null | head -1)
 for k in '"temp_gpu_c":59,' '"temp_mem_c":80,' '"temp_board_c":null' '"power_w":51.50' '"power_avg_w":48.24' '"power_limit_w":130.00' \
   '"clock_gpu_mhz":2500' '"clock_sm_mhz":null' '"clock_mem_mhz":10000' '"clock_video_mhz":1900' '"pstate":2' \
   '"util_gpu_pct":37' '"util_enc_pct":1' '"util_dec_pct":null' '"throttle_mask":33' '"throttle":["idle","sw_thermal"]' \
-  '"fan_rpm":[1210,1209]' '"vram_total_mib":8192' '"vram_used_mib":1024'; do has "$one" "$k"; done
+  '"fan_rpm":[1210,1209]' '"fan_pct":30' '"pcie_gen":4' '"pcie_width":8' '"power_min_w":100' '"power_max_w":130' \
+  '"temp_slowdown_c":89' '"offset_gpu_min_mhz":-1000' '"offset_mem_max_mhz":6000' '"vram_total_mib":8192' '"vram_used_mib":1024'; do has "$one" "$k"; done
 command -v python3 >/dev/null && printf '%s' "$one" | python3 -I -c 'import json,sys; json.load(sys.stdin)'
 has "$(FAKE_NVML_STOPPED=1 "$T/agent" watch 100 </dev/null | head -1 || true)" '"fan_rpm":[]'
 has "$(FAKE_NVML_NOFANRPM=1 "$T/agent" watch 100 </dev/null | head -1 || true)" '"fan_rpm":null'

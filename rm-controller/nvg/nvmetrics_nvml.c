@@ -11,6 +11,10 @@
 #include <string.h>
 #include <sys/time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
 #include "../agent/monitor_interval.h"
 #ifdef NVG_RUSD
 void rusd_temps(double *mem, double *board);         /* rusd_xnvg.c */
@@ -31,6 +35,15 @@ static struct {
         (*Reasons)(dev_t_, unsigned long long *), (*Mem)(dev_t_, struct mem *), (*NumFans)(dev_t_, unsigned *),
         (*FanRpm)(dev_t_, struct fan *), (*Fields)(dev_t_, int, struct field *);
 } n;
+struct offset { unsigned version; int type, pstate, mhz, min, max; };                   /* nvmlClockOffset_v1_t */
+/* extra readings: a library without one of these prints null for it, it does not stop the agent */
+static struct {
+    int (*FanPct)(dev_t_, unsigned, unsigned *), (*LimitRange)(dev_t_, unsigned *, unsigned *),
+        (*LimitDefault)(dev_t_, unsigned *), (*Threshold)(dev_t_, int, unsigned *), (*MaxClock)(dev_t_, int, unsigned *),
+        (*Offsets)(dev_t_, struct offset *), (*PcieGen)(dev_t_, unsigned *), (*PcieWidth)(dev_t_, unsigned *),
+        (*Energy)(dev_t_, unsigned long long *);
+} o;
+static char fixed[512];           /* what the card allows: asked once, repeated in every line */
 static dev_t_ dev;
 static FILE *out;                 /* the real stdout: whatever the driver's runtime prints goes to stderr */
 
@@ -48,6 +61,8 @@ static void *open_nvml(void)
     return NULL;
 }
 
+static void read_fixed(void);
+
 static int nvml_up(void)
 {
     void *h = open_nvml();
@@ -62,10 +77,73 @@ static int nvml_up(void)
     SYM(Mem, "nvmlDeviceGetMemoryInfo"); SYM(NumFans, "nvmlDeviceGetNumFans");
     SYM(FanRpm, "nvmlDeviceGetFanSpeedRPM"); SYM(Fields, "nvmlDeviceGetFieldValues");
 #undef SYM
+#define OPT(f, name) *(void **)&o.f = dlsym(h, name)
+    OPT(FanPct, "nvmlDeviceGetFanSpeed_v2"); OPT(LimitRange, "nvmlDeviceGetPowerManagementLimitConstraints");
+    OPT(LimitDefault, "nvmlDeviceGetPowerManagementDefaultLimit"); OPT(Threshold, "nvmlDeviceGetTemperatureThreshold");
+    OPT(MaxClock, "nvmlDeviceGetMaxClockInfo"); OPT(Offsets, "nvmlDeviceGetClockOffsets");
+    OPT(PcieGen, "nvmlDeviceGetCurrPcieLinkGeneration"); OPT(PcieWidth, "nvmlDeviceGetCurrPcieLinkWidth");
+    OPT(Energy, "nvmlDeviceGetTotalEnergyConsumption");
+#undef OPT
     int rc = n.Init();
     if (!rc) rc = n.Handle(0, &dev);
     if (rc) { fprintf(stderr, "nvmetrics-agent: NVML no responde (%d); ¿driver cargado?\n", rc); return -1; }
+    read_fixed();
     return 0;
+}
+
+static void add(const char *key, int ok, double v)
+{
+    size_t l = strlen(fixed);
+    if (ok) snprintf(fixed + l, sizeof fixed - l, ",\"%s\":%.10g", key, v);
+}
+
+/* limits and ranges of the card (read only); missing keys mean the card or the library does not answer */
+static void read_fixed(void)
+{
+    unsigned a = 0, b = 0;
+    int ok = o.LimitRange && !o.LimitRange(dev, &a, &b);
+    add("power_min_w", ok, a / 1000.0); add("power_max_w", ok, b / 1000.0);
+    ok = o.LimitDefault && !o.LimitDefault(dev, &a);
+    add("power_default_w", ok, a / 1000.0);
+    static const struct { const char *key; int type; } th[] = { { "temp_shutdown_c", 0 }, { "temp_slowdown_c", 1 }, { "temp_max_c", 3 } };
+    for (int i = 0; o.Threshold && i < 3; i++) { ok = !o.Threshold(dev, th[i].type, &a); add(th[i].key, ok, a); }
+    ok = o.MaxClock && !o.MaxClock(dev, 0, &a); add("clock_gpu_max_mhz", ok, a);
+    ok = o.MaxClock && !o.MaxClock(dev, 2, &a); add("clock_mem_max_mhz", ok, a);
+    static const struct { const char *now, *min, *max; int type; } of[] = {
+        { "offset_gpu_mhz", "offset_gpu_min_mhz", "offset_gpu_max_mhz", 0 },
+        { "offset_mem_mhz", "offset_mem_min_mhz", "offset_mem_max_mhz", 2 } };
+    for (int i = 0; o.Offsets && i < 2; i++) {
+        struct offset c = { (unsigned)sizeof c | 1u << 24, of[i].type, 0, 0, 0, 0 };
+        ok = !o.Offsets(dev, &c);
+        add(of[i].now, ok, c.mhz); add(of[i].min, ok, c.min); add(of[i].max, ok, c.max);
+    }
+}
+
+/* the Mac itself: busy share of all CPUs since the previous line, and memory in use; no driver involved */
+static void host(void)
+{
+#ifdef __APPLE__
+    static unsigned long long busy0, all0;
+    host_t self = mach_host_self();
+    host_cpu_load_info_data_t c;
+    mach_msg_type_number_t len = HOST_CPU_LOAD_INFO_COUNT;
+    if (!host_statistics(self, HOST_CPU_LOAD_INFO, (host_info_t)&c, &len)) {
+        unsigned long long all = 0, busy;
+        for (int i = 0; i < CPU_STATE_MAX; i++) all += c.cpu_ticks[i];
+        busy = all - c.cpu_ticks[CPU_STATE_IDLE];
+        if (all0 && all > all0) fprintf(out, ",\"cpu_pct\":%llu", (busy - busy0) * 100 / (all - all0));
+        busy0 = busy; all0 = all;
+    }
+    vm_statistics64_data_t v;
+    len = HOST_VM_INFO64_COUNT;
+    unsigned long long total = 0;
+    size_t size = sizeof total;
+    if (!host_statistics64(self, HOST_VM_INFO64, (host_info64_t)&v, &len) && !sysctlbyname("hw.memsize", &total, &size, NULL, 0))
+        fprintf(out, ",\"ram_used_mib\":%llu,\"ram_total_mib\":%llu",
+                (((unsigned long long)v.internal_page_count - v.purgeable_count + v.wire_count + v.compressor_page_count) *
+                 (unsigned long long)vm_kernel_page_size) >> 20, total >> 20);
+    mach_port_deallocate(mach_task_self(), self);
+#endif
 }
 
 static void uint_(const char *key, int rc, unsigned long long v)
@@ -142,6 +220,14 @@ static void sample(void)
     struct mem m = { 0, 0, 0 };
     rc = n.Mem(dev, &m);
     uint_("vram_total_mib", rc, m.total >> 20); uint_("vram_used_mib", rc, m.used >> 20);
+    unsigned x = 0;
+    if (o.FanPct) { rc = o.FanPct(dev, 0, &x); uint_("fan_pct", rc, x); }
+    if (o.PcieGen) { rc = o.PcieGen(dev, &x); uint_("pcie_gen", rc, x); }
+    if (o.PcieWidth) { rc = o.PcieWidth(dev, &x); uint_("pcie_width", rc, x); }
+    unsigned long long mj = 0;                              /* since the driver loaded */
+    if (o.Energy && !o.Energy(dev, &mj)) fprintf(out, ",\"energy_total_wh\":%.3f", mj / 3600000.0);
+    host();
+    fputs(fixed, out);
     fprintf(out, "}\n");
 }
 
