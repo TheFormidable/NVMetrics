@@ -1,0 +1,159 @@
+/* nvmetrics_fan_guard.c: manual fan speed for the xnu-nvg driver through NVIDIA's NVML, always falling back to the
+ * card's own control (AUTO). NOT INSTALLED and not run on any card yet: see FAN-GUARD.md.
+ *   stdin: "set <30..100>", "auto", "ping". While manual, the app must send a line at least every HEARTBEAT_MS.
+ * AUTO is restored on: end of stdin, silence, a warm card (>= TEMP_LIMIT C or unreadable), any NVML failure, a hung
+ * NVML call, SIGINT/TERM/HUP, and the death of either of the two processes (supervisor and worker). */
+#define _DEFAULT_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#ifndef HEARTBEAT_MS
+#define HEARTBEAT_MS 5000
+#endif
+#ifndef HANG_S
+#define HANG_S 5             /* one NVML call longer than this kills the process; the other one restores AUTO */
+#endif
+#define TEMP_LIMIT 75
+#define FAN_MIN 30
+#define NVML_PATH "/Library/PrivilegedHelperTools/org.nvmetrics.nvg/libnvidia-ml.dylib"
+
+typedef void *dev_t_;
+static struct {
+    int (*Init)(void), (*Handle)(unsigned, dev_t_ *), (*NumFans)(dev_t_, unsigned *), (*Temp)(dev_t_, int, unsigned *),
+        (*Set)(dev_t_, unsigned, unsigned), (*Default)(dev_t_, unsigned), (*Policy)(dev_t_, unsigned, unsigned *);
+} n;
+static dev_t_ dev;
+static unsigned fans;
+
+static int nvml_up(void)
+{
+    const char *path = NVML_PATH;
+#ifdef NVG_FAN_TEST   /* a root helper never takes a library path from the environment */
+    if (getenv("NVMETRICS_NVML")) path = getenv("NVMETRICS_NVML");
+#endif
+    void *h = dlopen(path, RTLD_NOW);
+    if (!h) { fprintf(stderr, "fan-guard: sin NVML en %s\n", path); return -1; }
+#define SYM(f, name) do { *(void **)&n.f = dlsym(h, name); if (!n.f) { fprintf(stderr, "fan-guard: NVML sin %s\n", name); return -1; } } while (0)
+    SYM(Init, "nvmlInit_v2"); SYM(Handle, "nvmlDeviceGetHandleByIndex_v2"); SYM(NumFans, "nvmlDeviceGetNumFans");
+    SYM(Temp, "nvmlDeviceGetTemperature"); SYM(Set, "nvmlDeviceSetFanSpeed_v2");
+    SYM(Default, "nvmlDeviceSetDefaultFanSpeed_v2"); SYM(Policy, "nvmlDeviceGetFanControlPolicy_v2");
+#undef SYM
+    if (n.Init() || n.Handle(0, &dev) || n.NumFans(dev, &fans) || !fans || fans > 16) {
+        fprintf(stderr, "fan-guard: la NVML no da la GPU o sus ventiladores\n");
+        return -1;
+    }
+    return 0;
+}
+
+/* every fan back to the card's own control, read back; 0 when NVIDIA confirms it */
+static int restore_auto(void)
+{
+    int bad = 1;
+    for (int attempt = 0; bad && attempt < 3; attempt++) {
+        bad = 0;
+        for (unsigned i = 0; i < fans; i++) {
+            unsigned policy = 1;                               /* 0 is the card's own curve, 1 manual */
+            alarm(HANG_S);
+            if (n.Default(dev, i) || n.Policy(dev, i, &policy) || policy != 0) bad = 1;
+        }
+    }
+    alarm(0);
+    if (bad) fprintf(stderr, "fan-guard: AUTO NO CONFIRMADO; apaga y enciende el equipo si el ventilador no responde\n");
+    return bad;
+}
+
+static int warm(void)
+{
+    unsigned c = 0;
+    return n.Temp(dev, 0, &c) || c >= TEMP_LIMIT;
+}
+
+static long long now_ms(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+}
+
+/* 1: keep running; 0: stop (and restore) */
+static int command(const char *line, int *manual)
+{
+    unsigned pct = 0;
+    char extra;
+    if (!strcmp(line, "ping")) return 1;
+    if (!strcmp(line, "auto")) { *manual = 0; return !restore_auto(); }
+    if (sscanf(line, "set %u%c", &pct, &extra) != 1 || pct < FAN_MIN || pct > 100) {
+        printf("rechazado: %.40s\n", line);
+        return 1;
+    }
+    alarm(HANG_S);
+    if (warm()) { printf("rechazado: la GPU esta a %d C o mas\n", TEMP_LIMIT); return !*manual; }
+    *manual = 1;                                               /* from here on a failure must restore */
+    for (unsigned i = 0; i < fans; i++)
+        if (n.Set(dev, i, pct)) { printf("fallo al escribir el ventilador %u\n", i); return 0; }
+    printf("manual %u\n", pct);
+    return 1;
+}
+
+static int worker(pid_t supervisor)
+{
+    if (nvml_up()) return 2;
+    if (restore_auto()) return 1;                              /* clears a manual speed a crash may have left */
+    printf("listo: %u ventiladores en AUTO\n", fans);
+    char buf[256];
+    size_t len = 0;
+    int manual = 0, run = 1;
+    long long heard = now_ms();
+    while (run && getppid() == supervisor) {
+        alarm(HANG_S);
+        if (manual && (warm() || now_ms() - heard > HEARTBEAT_MS)) break;
+        struct pollfd pfd = { .fd = STDIN_FILENO, .events = POLLIN };
+        if (poll(&pfd, 1, 300) <= 0) continue;
+        ssize_t got = read(STDIN_FILENO, buf + len, sizeof buf - 1 - len);
+        if (got <= 0) break;
+        heard = now_ms();
+        len += (size_t)got;
+        buf[len] = 0;
+        char *line = buf, *nl;
+        while (run && (nl = strchr(line, '\n'))) {
+            *nl = 0;
+            run = command(line, &manual);
+            line = nl + 1;
+        }
+        len -= (size_t)(line - buf);
+        memmove(buf, line, len);
+        if (len == sizeof buf - 1) len = 0;
+    }
+    return restore_auto();
+}
+
+static volatile sig_atomic_t child;
+static void stop_child(int sig) { (void)sig; if (child > 0) kill(child, SIGTERM); }
+
+int main(void)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    signal(SIGPIPE, SIG_IGN);                                  /* a gone app must not kill whoever restores */
+    pid_t self = getpid(), pid = fork();                       /* before NVML: each process opens its own */
+    if (pid < 0) return 2;
+    if (!pid) return worker(self);
+    child = pid;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = stop_child;
+    sigaction(SIGINT, &sa, NULL); sigaction(SIGTERM, &sa, NULL); sigaction(SIGHUP, &sa, NULL);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) break;
+    child = 0;
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 2) return 2;   /* never got to the card */
+    if (nvml_up()) return 1;
+    return restore_auto();
+}
