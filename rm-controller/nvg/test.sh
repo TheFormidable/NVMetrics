@@ -4,7 +4,7 @@ set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 CC=${CC:-cc}; L="-ldl"; [ "$(uname -s)" = Darwin ] && L=""
 $CC -std=c11 -Wall -Wextra -Werror -shared -fPIC "$H/fake_nvml.c" -o "$T/fake.so"
-$CC -std=c11 -Wall -Wextra -Werror "$H/nvmetrics_nvml.c" -o "$T/agent" $L
+$CC -std=c11 -Wall -Wextra -Werror "$H/nvmetrics_nvml.c" -o "$T/agent" $L -lm
 export NVMETRICS_NVML="$T/fake.so"
 has() { case $1 in *"$2"*) ;; *) echo "FALTA $2 en: $1"; exit 1;; esac; }
 one=$("$T/agent" watch 100 --control </dev/null | head -1)

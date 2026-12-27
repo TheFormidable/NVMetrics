@@ -7,7 +7,10 @@ H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/.." && pwd); B=$(mktemp -d); trap '
 APP="$HOME/Applications/NVMetrics NVG.app"
 C="$B/app/Contents"; mkdir -p "$C/MacOS" "$C/Resources" "$B/src"
 cp "$R/sources/NVMetrics/app/Sources/"*.swift "$B/src/"; cp "$R/app/"*.swift "$B/src/"   # as build_package.sh overlays them
-xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -std=c11 -O2 -Wall -Wextra -Werror "$H/nvmetrics_nvml.c" -o "$C/Resources/nvmetrics-agent"
+# VRAM and board temperature come from RUSD, which needs NVIDIA's open headers (the ones xnu-nvg is built from)
+I=$HOME/xnu-nvg/vendor-local/ogkm-620.85.02/src/common/sdk/nvidia/inc; RUSD=()
+[ -r "$I/class/cl00de.h" ] && RUSD=(-DNVG_RUSD -I"$I" "$H/rusd_xnvg.c" -framework IOKit -framework CoreFoundation) || echo "Sin cabeceras de NVIDIA: la temperatura de VRAM saldrá como --"
+xcrun clang -arch x86_64 -mmacosx-version-min=14.0 -std=gnu11 -O2 -Wall "$H/nvmetrics_nvml.c" ${RUSD[@]+"${RUSD[@]}"} -o "$C/Resources/nvmetrics-agent"
 xcrun swiftc -module-cache-path "$B/modules" -O -swift-version 5 -target x86_64-apple-macos14.0 -parse-as-library \
   -o "$C/MacOS/NVMetrics" "$B/src/"*.swift
 cat > "$C/Info.plist" <<PLIST

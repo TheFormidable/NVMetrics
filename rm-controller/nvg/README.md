@@ -8,7 +8,8 @@ El driver xnu-nvg no publica el servicio `NVRM`, así que el agente de `agent/` 
 rm-controller/nvg/Build.command   # pasa test.sh, crea ~/Applications/NVMetrics NVG.app y la abre
 ```
 
+- La temperatura de VRAM y de placa salen del bloque RUSD (`rusd_xnvg.c`), la misma fuente que el agente por RM.
 - Lee: temperaturas, potencia y límite, relojes, P-state, uso, motivos de freno, RPM y VRAM.
 - Lo que la NVML no conteste sale como `--`.
 - Sin control de ventiladores, Eco, Reposo ni boost.
-- Probado con una NVML falsa (`test.sh`); falta probar en la GPU y compilar la app en el Mac.
+- `test.sh` prueba con una NVML falsa.

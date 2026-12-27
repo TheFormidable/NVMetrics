@@ -4,6 +4,7 @@
  *   nvmetrics-agent watch <ms> [--control]      NVMETRICS_NVML=<path> picks the library */
 #define _DEFAULT_SOURCE
 #include <dlfcn.h>
+#include <math.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +12,11 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include "../agent/monitor_interval.h"
+#ifdef NVG_RUSD
+void rusd_temps(double *mem, double *board);         /* rusd_xnvg.c */
+#else
+static void rusd_temps(double *mem, double *board) { *mem = *board = NAN; }
+#endif
 
 typedef void *dev_t_;
 struct util { unsigned gpu, memory; };
@@ -78,8 +84,11 @@ static void sample(void)
     uint_("temp_gpu_c", rc, v);
     struct field f = { .id = 82 };                                                   /* NVML_FI_DEV_MEMORY_TEMP */
     rc = n.Fields(dev, 1, &f);
-    uint_("temp_mem_c", rc || f.rc || !(unsigned)f.value, (unsigned)f.value);
-    fprintf(out, ",\"temp_board_c\":null");
+    double mem_c, board_c;                            /* GeForce: NVML says "not supported", RUSD has it */
+    rusd_temps(&mem_c, &board_c);
+    if (!rc && !f.rc && (unsigned)f.value) mem_c = (unsigned)f.value;
+    if (isnan(mem_c)) fprintf(out, ",\"temp_mem_c\":null"); else fprintf(out, ",\"temp_mem_c\":%.0f", mem_c);
+    if (isnan(board_c)) fprintf(out, ",\"temp_board_c\":null"); else fprintf(out, ",\"temp_board_c\":%.0f", board_c);
     struct field a = { .id = 185 };                                                  /* NVML_FI_DEV_POWER_AVERAGE, mW */
     rc = n.Fields(dev, 1, &a);
     if (rc || a.rc || !(unsigned)a.value) fprintf(out, ",\"power_avg_w\":null");
