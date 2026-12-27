@@ -1,6 +1,7 @@
 // Frame times and the frame-rate limit, through the Darwin notification states the xnu-nvg driver keeps at every
 // present (metal/core/nvg_present_tick.h). Nothing here touches the GPU.
 import AppKit
+import notify
 
 struct FrameStats: Equatable {
     var app: String
