@@ -25,5 +25,5 @@ Excepción aprobada por Isaac el 27-dic, en `xnu-nvg/native/nvg_root.h` (commit 
 sin escritura para nadie más. Es espacio de usuario: no toca los kexts ni pide reiniciar. El binario solo llama a
 ventiladores y temperatura (la NVML de NVIDIA hace además sus consultas internas al abrirse).
 
-Pruebas: `test_fan_guard.sh` (NVML falsa, 35/35) y `xnu-nvg/native/tests/test_root_fan.sh` (36/36).
+Pruebas: `test_fan_guard.sh` (NVML falsa, 37/37) y `xnu-nvg/native/tests/test_root_fan.sh` (36/36).
 Sin comprobar: que la RTX 5050 acepte la escritura, el consumo en reposo con el servicio vivo y dormir/despertar.
