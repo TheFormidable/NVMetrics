@@ -6,7 +6,7 @@ H=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 CC=${CC:-cc}; L="-ldl"; [ "$(uname -s)" = Darwin ] && L=""
 $CC -std=c11 -Wall -Wextra -Werror -shared -fPIC "$H/fake_nvml_fan.c" -o "$T/fake.so" || exit 1
 $CC -std=c11 -Wall -Wextra -Werror -DNVG_FAN_TEST -DHEARTBEAT_MS=1500 -DHANG_S=2 -DCURVE_MS=300 "$H/nvmetrics_fan_guard.c" -o "$T/guard" $L || exit 1
-export NVMETRICS_NVML="$T/fake.so" FAKE_DIR="$T" FAKE_LOG="$T/log"
+export NVMETRICS_NVML="$T/fake.so" FAKE_DIR="$T" FAKE_LOG="$T/log" NVMETRICS_CURVE="$T/curve"
 n=0; fail=0
 start() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/temp" "$T/notemp" "$T/lost" "$T/readonly" "$T/stuck" "$T/in"; mkfifo "$T/in"; "$T/guard" < "$T/in" > "$T/out" 2>&1 & G=$!; exec 3> "$T/in"; sleep 0.4; }
 say() { echo "$1" >&3; sleep 0.3; }
@@ -70,4 +70,14 @@ check "curva: sin permiso y en automatico no asusta con AUTO NO CONFIRMADO" '! g
 check "curva: ventilador en manual que no se puede soltar, sale con error (reintenta)" '[ "$RC" != 0 ]'
 check "curva: y entonces si avisa" 'grep -q "NO CONFIRMADO" "$T/out"'
 rm -f "$T/readonly" "$T/stuck"
+# the user's own curve: only a valid file that nobody else can write
+printf '45:40 60:60\n' > "$T/curve"; chmod 644 "$T/curve"
+curve 46; check "curva propia: a 46 al 40" 'last 40'
+printf '45:50 60:60\n' > "$T/curve"; sleep 0.8; check "curva propia: al cambiar el fichero reescribe" 'last 50'; stop
+for bad in '45:20' '60:50 50:60' '50:60 60:50' '70:40' '80:90' '50:35x' '' '50:35 51:35 52:35 53:35 54:35 55:35 56:35 57:35 58:35'; do
+  printf '%s\n' "$bad" > "$T/curve"; curve 50; check "curva mala ($bad): la de siempre" 'last 35'; stop
+done
+printf '45:90\n' > "$T/curve"; chmod 666 "$T/curve"; curve 46; check "fichero que otros pueden escribir: la de siempre" '[ "$(sets)" = 0 ]'; stop
+rm -f "$T/curve"; printf '45:90\n' > "$T/real"; ln -s "$T/real" "$T/curve"; curve 46; check "enlace simbolico: la de siempre" '[ "$(sets)" = 0 ]'; stop
+rm -f "$T/curve" "$T/real"
 echo "fan guard: $((n-fail))/$n"; [ "$fail" = 0 ]

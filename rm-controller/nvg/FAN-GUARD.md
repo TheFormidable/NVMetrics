@@ -18,6 +18,12 @@ Si mueren los dos a la vez o la GPU no responde, la velocidad queda puesta hasta
 
 Registro: `/Library/Logs/org.nvmetrics.nvg.fan.log`.
 
+## Curva propia
+
+La app (Ajustes → Curva de ventiladores) la guarda en `/Library/PrivilegedHelperTools/org.nvmetrics.nvg.curve`
+(pide contraseña; fichero de root). Hasta 8 puntos `C:%` (40–74 °C, 30–100 %, nunca bajando; mínimo 45 % desde 65 °C
+y 55 % desde 70 °C). Con 75 °C o más manda NVIDIA. Si falta o está mal, la curva de la tabla. Se relee cada 2 s.
+
 ## Root
 
 Excepción aprobada por Isaac el 27-dic, en `xnu-nvg/native/nvg_root.h` (commit c2c4825): solo el ejecutable

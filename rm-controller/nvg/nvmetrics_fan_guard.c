@@ -1,8 +1,10 @@
 /* nvmetrics_fan_guard.c: manual fan speed for the xnu-nvg driver through NVIDIA's NVML, always falling back to the
  * card's own control (AUTO). See FAN-GUARD.md for how it is installed and what has been checked.
  *   stdin: "set <30..100>", "auto", "ping". While manual, the app must send a line at least every HEARTBEAT_MS.
- *   --curve (launchd, no stdin): our own curve from CURVE[0] C up, with hysteresis; AUTO below it and from
- *     TEMP_LIMIT C (until TEMP_RESUME C). Only the temperature is read, every CURVE_MS, over one NVML session.
+ *   --curve (launchd, no stdin): our own curve from its first point up, with hysteresis; AUTO below it and from
+ *     TEMP_LIMIT C (until TEMP_RESUME C). The points are CURVE_PATH's when that file is root's alone and valid
+ *     ("50:35 55:45 ...", see load_curve), the built-in ones otherwise; read again every CURVE_MS, with the
+ *     temperature, over one NVML session.
  * AUTO is restored on: end of stdin, silence, a warm card (>= TEMP_LIMIT C or unreadable), any NVML failure, a hung
  * NVML call, SIGINT/TERM/HUP, and the death of either of the two processes (supervisor and worker). */
 #define _DEFAULT_SOURCE
@@ -13,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -31,8 +34,59 @@
 #define HYST 5
 #define FAN_MIN 30
 #define NVML_PATH "/Library/PrivilegedHelperTools/org.nvmetrics.nvg/build/libnvidia-ml.dylib"
-static const struct { unsigned c, pct; } CURVE[] = { { 50, 35 }, { 55, 45 }, { 60, 55 }, { 65, 70 }, { 70, 85 } };
-#define STEPS ((int)(sizeof CURVE / sizeof *CURVE))
+#define CURVE_PATH "/Library/PrivilegedHelperTools/org.nvmetrics.nvg.curve"   /* beside the folder a reinstall empties */
+#define MAX_STEPS 8
+struct step { unsigned c, pct; };
+static const struct step DEFAULT_CURVE[] = { { 50, 35 }, { 55, 45 }, { 60, 55 }, { 65, 70 }, { 70, 85 } };
+static struct step CURVE[MAX_STEPS];
+static int STEPS;
+
+/* up to 8 "C:pct" points: C 40..74 rising, pct FAN_MIN..100 never falling, at least 45 % from 65 C and 55 % from
+ * 70 C. A file anyone but root could have written, or one wrong point: the built-in curve. */
+static int parse_curve(const char *s, struct step *out)
+{
+    int count = 0;
+    for (;;) {
+        unsigned c, pct;
+        int used = 0;
+        while (*s == ' ' || *s == '\n') s++;
+        if (!*s) return count;
+        if (count == MAX_STEPS || sscanf(s, "%3u:%3u%n", &c, &pct, &used) != 2 || !used) return 0;
+        if (s[used] && s[used] != ' ' && s[used] != '\n') return 0;
+        if (c < 40 || c >= TEMP_LIMIT || pct < FAN_MIN || pct > 100) return 0;
+        if (count && (c <= out[count - 1].c || pct < out[count - 1].pct)) return 0;
+        if ((c >= 65 && pct < 45) || (c >= 70 && pct < 55)) return 0;
+        out[count].c = c; out[count].pct = pct;
+        count++; s += used;
+    }
+}
+
+/* 1 when the curve in use changed */
+static int load_curve(void)
+{
+    const char *path = CURVE_PATH;
+    uid_t owner = 0;
+#ifdef NVG_FAN_TEST
+    if (getenv("NVMETRICS_CURVE")) path = getenv("NVMETRICS_CURVE");
+    owner = getuid();
+#endif
+    struct step next[MAX_STEPS];
+    char text[256];
+    struct stat st;
+    int count = 0, fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if (fd >= 0) {
+        if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid == owner && !(st.st_mode & 022) && st.st_size < (off_t)sizeof text) {
+            ssize_t got = read(fd, text, sizeof text - 1);
+            if (got > 0) { text[got] = 0; count = parse_curve(text, next); }
+        }
+        close(fd);
+    }
+    if (!count) { count = (int)(sizeof DEFAULT_CURVE / sizeof *DEFAULT_CURVE); memcpy(next, DEFAULT_CURVE, sizeof DEFAULT_CURVE); }
+    if (count == STEPS && !memcmp(next, CURVE, (size_t)count * sizeof *next)) return 0;
+    memcpy(CURVE, next, (size_t)count * sizeof *next);
+    STEPS = count;
+    return 1;
+}
 
 typedef void *dev_t_;
 static struct {
@@ -132,14 +186,15 @@ static int curve(pid_t supervisor)
         unsigned c = 0, policy = 1;
         alarm(HANG_S);
         if (n.Temp(dev, 0, &c)) return 1;
-        int was = step;
+        int changed = load_curve(), was = step;
+        if (changed) step = -1;                                 /* find the step again on the new points */
         hot = hot ? c > TEMP_RESUME : c >= TEMP_LIMIT;
         if (hot) step = -1;
         else {
             while (step + 1 < STEPS && c >= CURVE[step + 1].c) step++;
             while (step >= 0 && c + HYST <= CURVE[step].c) step--;
         }
-        int write = step != was;
+        int write = step != was || (changed && step >= 0);
         if (!write && step >= 0 && (n.Policy(dev, 0, &policy) || policy == 0)) write = 1;   /* the card went back by itself */
         if (write && step < 0) {
             if (restore_auto()) return 3;
