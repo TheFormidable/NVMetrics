@@ -26,3 +26,20 @@ csv=$(ls -t "$HOME/Library/Logs/NVMetrics/"*.csv 2>/dev/null | head -1)
 if [ -n "$csv" ]; then echo "registro: $(($(wc -l < "$csv") - 1)) lecturas"; head -1 "$csv"; tail -2 "$csv"
 else echo "sin registro CSV"; fi
 ps -axo pid,%cpu,rss,comm | grep -E 'NVMetrics|nvmetrics-agent' | grep -v grep
+
+# FPS y límite, sin instalar nada: la sonda carga un NVGMetal de prueba (metal/core/nvg_present_tick.h)
+B=$HOME/xnu-nvg-work/nvmetrics-fps
+if [ -x "$B/fpsstats" ]; then "$B/fpsstats" "$B/NVGMetal.bundle"; else echo "sonda de FPS sin construir ($B)"; fi
+
+# la curva editable necesita el ayudante de esta versión (opcional; pide contraseña)
+read -r -p "¿Reinstalar el ayudante de ventiladores para usar tu propia curva? [s/N] " r
+if [ "$r" = s ] || [ "$r" = S ]; then
+  rm -rf "$L"                                  # el instalador no usa el cerrojo y sus compilaciones tardan
+  if "$H/fan-install.command"; then
+    echo "Ahora en la app: Ventiladores, cambia un punto y Guardar (pide contraseña). Luego «La de siempre»."
+    read -r -p "¿Guardó y los ventiladores obedecieron? " r2; echo "curva: ${r2:-sin respuesta}"
+    tail -8 /Library/Logs/org.nvmetrics.nvg.fan.log
+  fi
+  mkdir "$L" 2>/dev/null
+fi
+echo "Resultado: $OUT"

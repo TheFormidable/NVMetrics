@@ -7,7 +7,11 @@ struct CurvePoint: Equatable { var c: Int; var pct: Int }
 
 enum Curve {
     static let path = "/Library/PrivilegedHelperTools/org.nvmetrics.nvg.curve"
-    static let plist = "/Library/LaunchDaemons/org.nvmetrics.nvg.fan.plist"
+    static let helper = "/Library/PrivilegedHelperTools/org.nvmetrics.nvg/nvmetrics-fan-guard"
+    /// the installed helper is new enough to read the file
+    static var helperReadsCurve: Bool {
+        FileManager.default.contents(atPath: helper)?.range(of: Data("org.nvmetrics.nvg.curve".utf8)) != nil
+    }
     static let builtIn = [CurvePoint(c: 50, pct: 35), CurvePoint(c: 55, pct: 45), CurvePoint(c: 60, pct: 55),
                           CurvePoint(c: 65, pct: 70), CurvePoint(c: 70, pct: 85)]
 
@@ -67,8 +71,8 @@ struct CurveEditorCard: View {
                 Button("La de siempre") { message = Curve.save(nil) ?? "Restaurada."; points = Curve.load() }
             }
             Text(Curve.problem(points) ?? message).foregroundStyle(Theme.warn)
-            Text("Con 75 °C o más manda NVIDIA." + (FileManager.default.fileExists(atPath: Curve.plist) ? ""
-                 : " El ayudante de ventiladores no está instalado: la curva no hará nada hasta entonces."))
+            Text("Con 75 °C o más manda NVIDIA." + (Curve.helperReadsCurve ? ""
+                 : " El ayudante instalado no lee esta curva todavía: reinstálalo con fan-install.command."))
                 .foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
