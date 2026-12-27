@@ -62,6 +62,18 @@ static int nvml_up(void)
     return 0;
 }
 
+/* 1 when every fan answers that the card's own curve drives it */
+static int all_auto(void)
+{
+    for (unsigned i = 0; i < fans; i++) {
+        unsigned policy = 1;
+        alarm(HANG_S);
+        if (n.Policy(dev, i, &policy) || policy != 0) { alarm(0); return 0; }
+    }
+    alarm(0);
+    return 1;
+}
+
 /* every fan back to the card's own control, read back; 0 when NVIDIA confirms it */
 static int restore_auto(void)
 {
@@ -75,20 +87,8 @@ static int restore_auto(void)
         }
     }
     alarm(0);
-    if (bad) fprintf(stderr, "fan-guard: AUTO NO CONFIRMADO; apaga y enciende el equipo si el ventilador no responde\n");
+    if (bad && !all_auto()) fprintf(stderr, "fan-guard: AUTO NO CONFIRMADO; apaga y enciende el equipo si el ventilador no responde\n");
     return bad;
-}
-
-/* 1 when every fan answers that the card's own curve drives it */
-static int all_auto(void)
-{
-    for (unsigned i = 0; i < fans; i++) {
-        unsigned policy = 1;
-        alarm(HANG_S);
-        if (n.Policy(dev, i, &policy) || policy != 0) { alarm(0); return 0; }
-    }
-    alarm(0);
-    return 1;
 }
 
 static int warm(void)

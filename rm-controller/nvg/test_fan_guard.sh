@@ -65,7 +65,9 @@ check "curva: si la tarjeta no admite escribir, sale sin error (launchd no insis
 # a card that takes no fan writes, with its fans on AUTO: end without error so launchd does not relaunch and wake it
 curve 60; stop; : > "$T/log"; : > "$T/readonly"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1; RC=$?
 check "curva: tarjeta que no admite escribir, sale sin error" '[ "$RC" = 0 ] && [ "$(sets)" = 0 ]'
+check "curva: sin permiso y en automatico no asusta con AUTO NO CONFIRMADO" '! grep -q "NO CONFIRMADO" "$T/out"'
 : > "$T/stuck"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1; RC=$?
 check "curva: ventilador en manual que no se puede soltar, sale con error (reintenta)" '[ "$RC" != 0 ]'
+check "curva: y entonces si avisa" 'grep -q "NO CONFIRMADO" "$T/out"'
 rm -f "$T/readonly" "$T/stuck"
 echo "fan guard: $((n-fail))/$n"; [ "$fail" = 0 ]
