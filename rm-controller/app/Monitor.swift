@@ -21,7 +21,7 @@ extension Sample {
         num("Apagado térmico", temp_shutdown_c, "°C")
         if let f = fan_rpm { r.append(("Ventiladores", f.isEmpty ? "parados" : f.map(String.init).joined(separator: " / ") + " RPM")) }
         num("Ventilador (mando)", fan_pct, "%")
-        add("Consumo", power_w, "W", 1); add("Consumo medio", power_avg_w, "W", 1); add("Límite de potencia", power_limit_w, "W")
+        add("Voltaje GPU", voltage_mv, "mV"); add("Consumo", power_w, "W", 1); add("Consumo medio", power_avg_w, "W", 1); add("Límite de potencia", power_limit_w, "W")
         if let a = power_min_w, let b = power_max_w { r.append(("Límite admitido", "\(Fmt.num(a)) a \(Fmt.num(b)) W")) }
         add("Límite de fábrica", power_default_w, "W"); add("Energía desde el arranque", energy_total_wh, "Wh", 1)
         num("Reloj GPU", clock_gpu_mhz, "MHz"); num("Reloj GPU máximo", clock_gpu_max_mhz, "MHz")
@@ -59,13 +59,13 @@ extension Sample {
     }
 
     static let csvHeader = "t_ms,temp_gpu_c,temp_mem_c,temp_board_c,fan_rpm,fan_pct,power_w,power_limit_w,clock_gpu_mhz,"
-        + "clock_mem_mhz,pstate,util_gpu_pct,util_mem_pct,vram_used_mib,cpu_pct,ram_used_mib,fps,frame_ms,frame_low_ms"
+        + "clock_mem_mhz,pstate,util_gpu_pct,util_mem_pct,vram_used_mib,cpu_pct,ram_used_mib,fps,frame_ms,frame_low_ms,voltage_mv"
     func csvLine(_ f: FrameStats?) -> String {
         func d(_ v: Double?) -> String { v.map { String($0) } ?? "" }
         func i(_ v: Int?) -> String { v.map { String($0) } ?? "" }
         return [String(format: "%.0f", t), d(temp_gpu_c), d(temp_mem_c), d(temp_board_c), i(fan_rpm.map { $0.max() ?? 0 }),
                 i(fan_pct), d(power_w), d(power_limit_w), i(clock_gpu_mhz), i(clock_mem_mhz), i(pstate), i(util_gpu_pct),
-                i(util_mem_pct), i(vram_used_mib), i(cpu_pct), i(ram_used_mib), d(f?.fps), d(f?.ms), d(f?.lowMs)]
+                i(util_mem_pct), i(vram_used_mib), i(cpu_pct), i(ram_used_mib), d(f?.fps), d(f?.ms), d(f?.lowMs), d(voltage_mv)]
             .joined(separator: ",")
     }
 }

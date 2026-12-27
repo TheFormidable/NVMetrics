@@ -3,6 +3,7 @@
  * NVML does not answer prints null, never a zero that looks like a reading.
  *   nvmetrics-agent watch <ms> [--control]      NVMETRICS_NVML=<path> picks the library */
 #define _DEFAULT_SOURCE
+#define _GNU_SOURCE   /* dladdr on the Linux test build */
 #include <dlfcn.h>
 #include <math.h>
 #include <poll.h>
@@ -62,6 +63,7 @@ static void *open_nvml(void)
 }
 
 static void read_fixed(void);
+#include "nvmetrics_volt.h"
 
 static int nvml_up(void)
 {
@@ -88,6 +90,8 @@ static int nvml_up(void)
     if (!rc) rc = n.Handle(0, &dev);
     if (rc) { fprintf(stderr, "nvmetrics-agent: NVML no responde (%d); ¿driver cargado?\n", rc); return -1; }
     read_fixed();
+    Dl_info at;
+    volt_up(dladdr((void *)(uintptr_t)n.Init, &at) ? at.dli_fname : NULL);
     return 0;
 }
 
@@ -226,6 +230,8 @@ static void sample(void)
     if (o.PcieWidth) { rc = o.PcieWidth(dev, &x); uint_("pcie_width", rc, x); }
     unsigned long long mj = 0;                              /* since the driver loaded */
     if (o.Energy && !o.Energy(dev, &mj)) fprintf(out, ",\"energy_total_wh\":%.3f", mj / 3600000.0);
+    double mv;
+    if (volt_read(&mv)) fprintf(out, ",\"voltage_mv\":%.0f", mv); else fprintf(out, ",\"voltage_mv\":null");
     host();
     fputs(fixed, out);
     fprintf(out, "}\n");
