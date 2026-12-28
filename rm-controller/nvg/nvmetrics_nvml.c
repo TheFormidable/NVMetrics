@@ -67,6 +67,10 @@ static void read_fixed(void);
 
 static int nvml_up(void)
 {
+    /* the installed driver's runtime, not whatever an older build left beside the NVML library: it matches the loaded
+     * kexts and lets the GPU drop to P8 with this reader alive */
+    static const char installed[] = "/Library/GPUBundles/NVGMetal.bundle/Contents/MacOS/libnvg_vulkan.dylib";
+    if (!access(installed, R_OK)) setenv("NVG_CUDA_RUNTIME", installed, 0);
     void *h = open_nvml();
     if (!h) { fprintf(stderr, "nvmetrics-agent: no encuentro libnvidia-ml.dylib (NVML); ejecuta: xnvg cuda\n"); return -1; }
 #define SYM(f, name) do { *(void **)&n.f = dlsym(h, name); \

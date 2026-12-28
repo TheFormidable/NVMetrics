@@ -40,6 +40,7 @@ pgrep -x NVMetrics >/dev/null && echo "app en marcha" || echo "FALLA: la app se 
 cat <<'FIN'
 Mira y prueba (1 minuto): el panel de la esquina, ⌃⌥⌘R (registro), esperar 10 s, ⌃⌥⌘R otra vez,
 ⌃⌥⌘O (quitar y poner el panel) y «Gráficas…» en el menú.
+Los FPS del panel y el voltaje saldrán vacíos hasta el próximo paquete del driver: es lo esperado.
 FIN
 read -r -p "¿Algo mal? Escríbelo (o solo Intro): " mal
 echo "usuario: ${mal:-todo bien}"
