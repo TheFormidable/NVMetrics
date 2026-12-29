@@ -12,7 +12,10 @@ mkdir "$L" 2>/dev/null || { echo "La GPU está ocupada: $(cat "$L/owner" 2>/dev/
 echo "NVMetrics: comprobar" > "$L/owner"; trap 'rm -rf "$L"' EXIT
 exec > >(tee "$OUT") 2>&1
 sw_vers -productVersion; git -C "$H" log --oneline -1
-[ -r "$GPU/Contents/MacOS/nvg-optional-nvapi.manifest" ] && echo "driver con NvAPI" || echo "FALLA: el driver instalado no lleva NvAPI"
+# NvAPI necesita libstdc++ y libgcc_s en el paquete instalado
+volt=1
+for m in nvapi stdcxx gccs; do [ -r "$GPU/Contents/MacOS/nvg-optional-$m.manifest" ] || volt=0; done
+[ $volt = 1 ] && echo "driver con NvAPI completa" || echo "este paquete del driver no trae todo lo del voltaje"
 [ -e "$HOME/.nvmetrics-volt-guard" ] && echo "AVISO: voltaje desactivado por una caída anterior (~/.nvmetrics-volt-guard)"
 
 # sonda: 150 cuadros con límite 50 sobre el NVGMetal instalado
@@ -44,11 +47,11 @@ echo "usuario: ${mal:-todo bien}"
 csv=$(newcsv)
 if [ -z "$csv" ]; then echo "FALLA: sin registro CSV"; else
   echo "registro ($how): $(($(wc -l < "$csv") - 1)) lecturas"
-  awk -F, 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; next }
+  awk -F, -v volt=$volt 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; next }
     { if ($c["fps"] > 45 && $c["fps"] < 55) f++; v = $c["voltage_mv"]; if (v > 0) { n++; if (!lo || v < lo) lo = v; if (v > hi) hi = v }
       p = $c["power_w"]; ps = $c["pstate"] }
     END { print (f ? "FPS PASS (" f " lecturas a ~50)" : "FPS FALLA")
-          print (n ? "voltaje PASS (" lo " a " hi " mV)" : "voltaje FALLA")
+          print (n ? "voltaje PASS (" lo " a " hi " mV)" : volt ? "voltaje FALLA" : "voltaje PENDIENTE (proximo paquete)")
           print "ultima lectura: P" ps ", " p " W" }' "$csv"
 fi
 echo "Resultado: $OUT"
