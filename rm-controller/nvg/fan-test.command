@@ -24,11 +24,13 @@ echo "fan-test: pruebas del ayudante" > "$L/owner"
 KEEP=
 loaded() { sudo launchctl print "system/$S" >/dev/null 2>&1; }
 start_service() { loaded || sudo launchctl bootstrap system "$P"; }
-finish() { start_service; [ -z "$KEEP" ] || { pkill -P "$KEEP" 2>/dev/null; kill "$KEEP" 2>/dev/null; }; rm -rf "$L"; }
+finish() { [ -z "$WAS_ON" ] || start_service; [ -z "$KEEP" ] || { pkill -P "$KEEP" 2>/dev/null; kill "$KEEP" 2>/dev/null; }; rm -rf "$L"; }
+WAS_ON=
 trap finish EXIT
 echo "contraseña de administrador:"; sudo -v || die "sin permiso de administrador"
 ( while sleep 50; do sudo -n true 2>/dev/null; done ) & KEEP=$!; disown "$KEEP"
 
+! loaded || WAS_ON=1
 # read_card SECONDS FILE: one reader, one NVML session, ends by itself when its input closes
 read_card() { sleep "$1" | NVMETRICS_NVML="$D/build/libnvidia-ml.dylib" "$T/reader" watch 1000 --control > "$2" 2>/dev/null; }
 ok() { echo "OK: $*"; }
@@ -85,6 +87,10 @@ print("reposo %s: mediana %.1f W, P8 %d %%, temperatura %d -> %d C (máx %d), %d
 PY
 }
 
+# a stopped helper has nothing to survive the sleep: say how to start it and leave the Mac awake
+if [ "$MODE" = dormir ] && ! loaded; then
+  die "el ayudante está parado. Arráncalo y repite: sudo launchctl enable system/$S && sudo launchctl bootstrap system $P"
+fi
 run() {
   echo "== 1. servicio y orden de velocidad =="
   if loaded && grep -q "^listo:" "$LOG"; then ok "servicio en marcha"; else no "el servicio no está en marcha (ver $LOG)"; fi

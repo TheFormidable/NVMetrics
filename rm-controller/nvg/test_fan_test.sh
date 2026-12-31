@@ -46,6 +46,9 @@ check "con la GPU ocupada no toca nada y deja el cerrojo ajeno" '[ "$RC" != 0 ] 
 rm -rf "$T/work/.gpu-lock"
 ARGS=dormir; run
 check "solo dormir: una orden (tras despertar) y sin medir reposo" '[ "$RC" = 0 ] && [ "$(grep -c "^OK: la tarjeta acepta" "$T/out")" = 1 ] && ! grep -q "^reposo sin" "$T/out" && grep -q "^sleepnow" "$PMSET_LOG"'
+run_stopped() { : > "$T/writes"; : > "$PMSET_LOG"; rm -f "$LAUNCH_LOG.on"; "$H/fan-test.command" dormir < /dev/null > "$T/out" 2>&1; RC=$?; }
+run_stopped
+check "con el ayudante parado no duerme el Mac y dice como arrancarlo" '[ "$RC" != 0 ] && ! grep -q sleepnow "$PMSET_LOG" && grep -q "launchctl enable" "$T/out" && [ ! -e "$T/work/.gpu-lock" ]'
 PMSET_FAIL=1 run
 check "si no se puede programar el despertar, no lo duerme" '[ "$RC" != 0 ] && ! grep -q sleepnow "$PMSET_LOG" && grep -q "^FALLA: no se pudo programar" "$T/out"'
 echo "fan test: $((n-fail))/$n"; [ "$fail" = 0 ]
