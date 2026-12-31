@@ -17,7 +17,7 @@ Si mueren los dos a la vez o la GPU no responde, la velocidad queda puesta hasta
     ./fan-install.command --solo-construir   # solo comprobar que construye y lee
 
 Ya instalado: `./fan-test.command` comprueba la orden de velocidad, el reposo sin y con servicio y dormir/despertar
-(`test_fan_test.sh` lo prueba con sustitutos). Registro: `/Library/Logs/org.nvmetrics.nvg.fan.log`.
+(`dormir` hace solo lo de dormir; el Mac despierta solo; `test_fan_test.sh` lo prueba con sustitutos). Registro: `/Library/Logs/org.nvmetrics.nvg.fan.log`.
 
 ## Root
 
