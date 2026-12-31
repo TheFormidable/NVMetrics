@@ -10,7 +10,7 @@ mkdir -p "$HOME/xnu-nvg-work"
 # sonda de FPS: compila un NVGMetal de prueba de la rama (solo CPU, no instala nada)
 X=$HOME/xnu-nvg; W=$HOME/xnu-nvg-work/xnu-nvg-mon; B=$HOME/xnu-nvg-work/nvmetrics-fps
 build_fps() {
-  git -C "$X" fetch -q origin claude/project-thread-3knjfz || return 1
+  git -C "$X" fetch -q origin claude/nvga-24H241 || return 1
   local ref a; ref=$(git -C "$X" rev-parse FETCH_HEAD)
   if [ -e "$W/.git" ]; then git -C "$W" checkout -qf --detach "$ref" || return 1
   else git -C "$X" worktree add -q --detach "$W" "$ref" || return 1; fi

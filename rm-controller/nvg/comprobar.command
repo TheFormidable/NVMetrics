@@ -28,7 +28,8 @@ for m in nvapi stdcxx gccs; do [ -r "$GPU/Contents/MacOS/nvg-optional-$m.manifes
 [ -e "$HOME/.nvmetrics-volt-guard" ] && echo "AVISO: voltaje desactivado por una caída anterior (~/.nvmetrics-volt-guard)"
 
 # sonda: 150 cuadros con límite 50 sobre el NVGMetal instalado
-git -C "$HOME/xnu-nvg" fetch -q origin claude/project-thread-3knjfz &&
+rm -f "$T/fpsstats"   # nunca medir con una sonda vieja
+git -C "$HOME/xnu-nvg" fetch -q origin claude/nvga-24H241 &&
   git -C "$HOME/xnu-nvg" show FETCH_HEAD:tools/tanda/sondas/fpsstats.m > "$T/fpsstats.m" &&
   xcrun clang -arch x86_64 -O1 -fobjc-arc "$T/fpsstats.m" -framework Foundation -framework Metal -framework IOKit \
     -o "$T/fpsstats" || echo "FALLA: no compila la sonda de FPS"
