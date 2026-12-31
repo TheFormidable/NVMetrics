@@ -25,13 +25,21 @@ La app (Ajustes → Curva de ventiladores) la guarda en `/Library/PrivilegedHelp
 (pide contraseña; fichero de root). Hasta 8 puntos `C:%` (40–74 °C, 30–100 %, nunca bajando; mínimo 45 % desde 65 °C
 y 55 % desde 70 °C). Con 75 °C o más manda NVIDIA. Si falta o está mal, la curva de la tabla. Se relee cada 2 s.
 
+## Potencia y temperatura
+
+La app (Panel → Potencia y temperatura) las guarda en `/Library/PrivilegedHelperTools/org.nvmetrics.nvg.power`
+(pide contraseña; fichero de root): `power=110..150` (W) y `temp=65..87` (°C), una o las dos. El ayudante las aplica,
+comprueba cada 30 s que sigan puestas (el reposo las borra) y al quitar el fichero, pararse o desinstalarse vuelve a
+los valores de fábrica. Si el fichero está mal o lo puede escribir otro, no cambia nada. Sin relojes ni desfases.
+
 ## Root
 
 Excepción aprobada por Isaac el 27-dic, en `xnu-nvg/native/nvg_root.h` (commit c2c4825): solo el ejecutable
 `/Library/PrivilegedHelperTools/org.nvmetrics.nvg/nvmetrics-fan-guard`, con firma válida y él y sus carpetas de root
-sin escritura para nadie más. Es espacio de usuario: no toca los kexts ni pide reiniciar. El binario solo llama a
-ventiladores y temperatura (la NVML de NVIDIA hace además sus consultas internas al abrirse).
+sin escritura para nadie más. Es espacio de usuario: no toca los kexts ni pide reiniciar. El 31-dic Isaac la amplió
+al límite de potencia (110–150 W) y al objetivo de temperatura (65–87 °C). El binario solo llama a ventiladores,
+temperatura y potencia (la NVML de NVIDIA hace además sus consultas internas al abrirse).
 
-Pruebas: `test_fan_guard.sh` (NVML falsa, 37/37) y `xnu-nvg/native/tests/test_root_fan.sh` (36/36).
+Pruebas: `test_fan_guard.sh` (NVML falsa, 69/69) y `xnu-nvg/native/tests/test_root_fan.sh` (36/36).
 En la RTX 5050 (27-dic): acepta la escritura, 35 % a 50 °C (~1050-1180 RPM), suelta a 45; reposo con servicio 11,9 W de
 mediana, 89 % en P8. Sin comprobar: dormir/despertar.

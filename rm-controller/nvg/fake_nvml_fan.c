@@ -1,7 +1,8 @@
 /* Stand-in NVML for the fan guard test: two fans, every write logged to $FAKE_LOG.
  * Files that change behaviour: $FAKE_DIR/temp (degrees), hot (90 C), hang (temperature never returns), notemp (the
  * read fails), setfail (fan 1 refuses), lost (once: the card drops back to AUTO by itself),
- * readonly (every fan write refused, as to a non-root user), stuck (the fans report manual). */
+ * readonly (every fan write refused, as to a non-root user), stuck (the fans report manual), nopower (the card
+ * refuses power and temperature writes). Power limit and temperature target live in $FAKE_DIR/pl and /goal. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -56,4 +57,36 @@ int nvmlDeviceGetFanControlPolicy_v2(void *d, unsigned fan, unsigned *p)
     }
     *p = has("stuck") ? 1u : (unsigned)policy[fan];
     return 0;
+}
+static unsigned value(const char *name, unsigned fallback)
+{
+    char p[512];
+    snprintf(p, sizeof p, "%s/%s", getenv("FAKE_DIR"), name);
+    FILE *f = fopen(p, "r");
+    if (f) { if (fscanf(f, "%u", &fallback) != 1) fallback = 0; fclose(f); }
+    return fallback;
+}
+static void keep(const char *name, unsigned v)
+{
+    char p[512];
+    snprintf(p, sizeof p, "%s/%s", getenv("FAKE_DIR"), name);
+    FILE *f = fopen(p, "w");
+    fprintf(f, "%u\n", v);
+    fclose(f);
+}
+int nvmlDeviceGetPowerManagementLimitConstraints(void *d, unsigned *a, unsigned *b) { (void)d; *a = 110000; *b = 150000; return 0; }
+int nvmlDeviceGetPowerManagementDefaultLimit(void *d, unsigned *v) { (void)d; *v = 130000; return 0; }
+int nvmlDeviceGetPowerManagementLimit(void *d, unsigned *v) { (void)d; *v = value("pl", 130000); return 0; }
+int nvmlDeviceSetPowerManagementLimit(void *d, unsigned v)
+{
+    (void)d;
+    if (has("nopower")) return 4;
+    keep("pl", v); logf_("power", v / 1000, 0); return 0;
+}
+int nvmlDeviceGetTemperatureThreshold(void *d, int type, unsigned *v) { (void)d; if (type != 5) return 3; *v = value("goal", 83); return 0; }
+int nvmlDeviceSetTemperatureThreshold(void *d, int type, int *v)
+{
+    (void)d;
+    if (type != 5 || has("nopower")) return 4;
+    keep("goal", (unsigned)*v); logf_("goal", (unsigned)*v, 0); return 0;
 }

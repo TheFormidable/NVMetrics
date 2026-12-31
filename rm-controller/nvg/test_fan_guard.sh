@@ -5,8 +5,9 @@ trap '' PIPE
 H=$(cd "$(dirname "$0")" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 CC=${CC:-cc}; L="-ldl"; [ "$(uname -s)" = Darwin ] && L=""
 $CC -std=c11 -Wall -Wextra -Werror -shared -fPIC "$H/fake_nvml_fan.c" -o "$T/fake.so" || exit 1
-$CC -std=c11 -Wall -Wextra -Werror -DNVG_FAN_TEST -DHEARTBEAT_MS=1500 -DHANG_S=2 -DCURVE_MS=300 "$H/nvmetrics_fan_guard.c" -o "$T/guard" $L || exit 1
+$CC -std=c11 -Wall -Wextra -Werror -DNVG_FAN_TEST -DHEARTBEAT_MS=1500 -DHANG_S=2 -DCURVE_MS=300 -DTUNE_EVERY=4 "$H/nvmetrics_fan_guard.c" -o "$T/guard" $L || exit 1
 export NVMETRICS_NVML="$T/fake.so" FAKE_DIR="$T" FAKE_LOG="$T/log" NVMETRICS_CURVE="$T/curve"
+export NVMETRICS_POWER="$T/power" NVMETRICS_TUNE_STATE="$T/state"
 n=0; fail=0
 start() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/temp" "$T/notemp" "$T/lost" "$T/readonly" "$T/stuck" "$T/in"; mkfifo "$T/in"; "$T/guard" < "$T/in" > "$T/out" 2>&1 & G=$!; exec 3> "$T/in"; sleep 0.4; }
 say() { echo "$1" >&3; sleep 0.3; }
@@ -80,4 +81,23 @@ done
 printf '45:90\n' > "$T/curve"; chmod 666 "$T/curve"; curve 46; check "fichero que otros pueden escribir: la de siempre" '[ "$(sets)" = 0 ]'; stop
 rm -f "$T/curve"; printf '45:90\n' > "$T/real"; ln -s "$T/real" "$T/curve"; curve 46; check "enlace simbolico: la de siempre" '[ "$(sets)" = 0 ]'; stop
 rm -f "$T/curve" "$T/real"
+# power limit and temperature target: only a valid root file changes them, and stopping puts the factory ones back
+pl() { cat "$T/pl" 2>/dev/null || echo 130000; }
+goal() { cat "$T/goal" 2>/dev/null || echo 83; }
+writes() { grep -cE '^(power|goal)' "$T/log"; }
+tune() { printf '%s\n' "$1" > "$T/power"; chmod 644 "$T/power"; }
+rm -f "$T/pl" "$T/goal" "$T/state" "$T/power"
+curve 40; sleep 0.6; check "potencia: sin fichero no se escribe nada" '[ "$(writes)" = 0 ] && [ ! -e "$T/state" ]'
+tune 'power=115 temp=75'; sleep 0.8; check "potencia: aplica potencia y temperatura" '[ "$(pl)" = 115000 ] && [ "$(goal)" = 75 ]'
+check "potencia: no reescribe lo que ya esta" 'sleep 2; [ "$(writes)" = 2 ]'
+echo 130000 > "$T/pl"; sleep 2; check "potencia: si el valor se pierde (reposo), lo repone" '[ "$(pl)" = 115000 ]'
+tune 'power=150'; sleep 0.8; check "potencia: hasta 150 W; temperatura de vuelta a fabrica" '[ "$(pl)" = 150000 ] && [ "$(goal)" = 83 ]'
+rm -f "$T/power"; sleep 0.8; check "potencia: sin fichero vuelve a fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ] && [ ! -e "$T/state" ]'
+tune 'power=120 temp=70'; sleep 0.8; stop; check "potencia: al parar el ayudante vuelve a fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ] && [ ! -e "$T/state" ]'
+tune 'power=120 temp=70'; curve 40; sleep 0.6; pkill -9 -P "$G"; sleep 1.2; check "potencia: si el trabajador muere, fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ]'; stop
+for bad in 'power=151' 'power=109' 'temp=88' 'temp=64' 'power=120 temp=99' 'power=120x' 'power=120 power=130' 'core=100' 'power=1200' ''; do
+  rm -f "$T/log" "$T/state"; tune "$bad"; curve 40; sleep 0.3; check "potencia mala ($bad): nada" '[ "$(writes)" = 0 ]'; stop
+done
+tune 'power=120'; chmod 666 "$T/power"; curve 40; sleep 0.6; check "potencia: fichero que otros escriben, nada" '[ "$(writes)" = 0 ]'; stop
+: > "$T/nopower"; tune 'power=120'; curve 50; sleep 0.6; check "potencia rechazada: los ventiladores siguen" 'alive && last 35'; stop; rm -f "$T/nopower" "$T/power" "$T/state"
 echo "fan guard: $((n-fail))/$n"; [ "$fail" = 0 ]

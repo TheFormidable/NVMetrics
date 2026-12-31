@@ -17,7 +17,7 @@ extension Sample {
         }
         add("Temperatura GPU", temp_gpu_c, "°C"); add("Temperatura VRAM", temp_mem_c, "°C")
         add("Temperatura placa", temp_board_c, "°C")
-        num("Máxima de trabajo", temp_max_c, "°C"); num("Freno térmico", temp_slowdown_c, "°C")
+        num("Objetivo de temperatura", temp_target_c, "°C"); num("Máxima de trabajo", temp_max_c, "°C"); num("Freno térmico", temp_slowdown_c, "°C")
         num("Apagado térmico", temp_shutdown_c, "°C")
         if let f = fan_rpm { r.append(("Ventiladores", f.isEmpty ? "parados" : f.map(String.init).joined(separator: " / ") + " RPM")) }
         num("Ventilador (mando)", fan_pct, "%")

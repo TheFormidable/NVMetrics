@@ -35,6 +35,7 @@ struct Sample: Decodable, Equatable {
     var pcie_gen: Int?
     var pcie_width: Int?
     var energy_total_wh: Double?
+    var temp_target_c: Int?        // NVML acoustic threshold; missing when the card does not give it
     var voltage_mv: Double?        // NvAPI; null until the driver package loads it
     var cpu_pct: Int?
     var ram_used_mib: Int?
