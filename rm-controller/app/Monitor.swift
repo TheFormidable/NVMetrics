@@ -110,6 +110,8 @@ final class Monitor: ObservableObject {
         self.agent = agent
         Frames.shared.setLimit(fpsLimit)
         Hotkeys.shared.start()
+        // nvg/comprobar.command opens the app with "-nvmetrics.autolog YES": the CSV log starts by itself
+        if UserDefaults.standard.bool(forKey: "nvmetrics.autolog"), log == nil { toggleLog() }
         subscription = agent.$latest.sink { [weak self] s in MainActor.assumeIsolated { self?.take(s) } }
     }
 
