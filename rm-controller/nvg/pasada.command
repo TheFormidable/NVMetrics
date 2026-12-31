@@ -31,7 +31,8 @@ mkdir "$L" 2>/dev/null || { echo "La GPU está ocupada: $(cat "$L/owner" 2>/dev/
 echo "NVMetrics: pasada" > "$L/owner"; trap 'rm -rf "$L"' EXIT
 exec > >(tee "$OUT") 2>&1
 sw_vers -productVersion; git -C "$H" log --oneline -1
-"$H/test_fan_guard.sh" | grep -E 'FALLA|fan guard'; "$H/test_tune.sh"
+"$H/test_fan_guard.sh" | grep -E 'FALLA|fan guard' || { echo "FALLA: pruebas del ayudante; la pasada se para"; exit 1; }
+"$H/test_tune.sh" || { echo "FALLA: pruebas de tune; la pasada se para"; exit 1; }
 pkill -x NVMetrics; sleep 1
 defaults write org.nvmetrics.nvg nvmetrics.overlay -bool true
 "$H/Build.command" || { echo "FALLA: no construye o no lee"; exit 1; }

@@ -237,7 +237,9 @@ static void sample(void)
     double mv;
     if (volt_read(&mv)) fprintf(out, ",\"voltage_mv\":%.0f", mv); else fprintf(out, ",\"voltage_mv\":null");
     unsigned goal = 0;                                      /* the temperature target; changes with the helper */
-    if (o.Threshold && !o.Threshold(dev, 5, &goal) && goal && goal < 200) fprintf(out, ",\"temp_target_c\":%u", goal);
+    int got = o.Threshold ? o.Threshold(dev, 5, &goal) : -1;
+    if (!got && goal && goal < 200) fprintf(out, ",\"temp_target_c\":%u", goal);
+    else fprintf(out, ",\"temp_target_rc\":%d", got);     /* NVML's answer: 3 is "not supported" */
     host();
     fputs(fixed, out);
     fprintf(out, "}\n");

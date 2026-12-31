@@ -38,8 +38,12 @@ start; say "set 50"; kill -9 "$G"; wait "$G" 2>/dev/null; sleep 2.2; check "si m
 start; say "set 50"; : > "$T/hang"; for i in $(seq 1 40); do ends_auto && break; say ping 2>/dev/null; done; check "NVML colgada: se mata y AUTO" 'ends_auto && [ -e "$T/hang" ]'; rm -f "$T/hang"; finish
 start; : > "$T/setfail"; say "set 50"; check "si un ventilador falla, AUTO en los dos" 'ends_auto'; finish
 # curve mode (launchd): no app and no stdin; NVIDIA's AUTO below the band, our steps inside it
-curve() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/notemp" "$T/lost" "$T/readonly" "$T/stuck"; echo "$1" > "$T/temp"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1 & G=$!; sleep 0.8; }
-at() { echo "$1" > "$T/temp"; sleep 0.8; }
+# never a fixed sleep here: a late tick (a busy Mac) would fail a check. Wait until the guard has read the temperature N
+# more times (the fake appends a byte per read), or is gone.
+reads() { wc -c < "$T/reads" 2>/dev/null || echo 0; }
+ticks() { local want=$(($(reads) + $1)) i; for ((i = 0; i < 200; i++)); do [ "$(reads)" -ge "$want" ] && return; kill -0 "$G" 2>/dev/null || return 0; sleep 0.1; done; }
+curve() { : > "$T/log"; rm -f "$T/hot" "$T/hang" "$T/setfail" "$T/notemp" "$T/lost" "$T/readonly" "$T/stuck"; echo "$1" > "$T/temp"; "$T/guard" --curve < /dev/null > "$T/out" 2>&1 & G=$!; ticks 3; }
+at() { echo "$1" > "$T/temp.new"; mv "$T/temp.new" "$T/temp"; ticks 3; }
 stop() { kill -TERM "$G" 2>/dev/null; wait "$G"; RC=$?; }
 last() { [ "$(tail -2 "$T/log" | tr '\n' ' ')" = "set 0 $1 set 1 $1 " ]; }
 alive() { kill -0 "$G" 2>/dev/null; }
@@ -56,10 +60,10 @@ at 55; check "curva: a 55 baja al 45" 'last 45'
 at 76; check "curva: a 75 o mas manda NVIDIA y sigue viva" 'ends_auto && alive'
 at 71; check "curva: a 71 todavia manda NVIDIA" 'ends_auto'
 at 70; check "curva: a 70 retoma al 85" 'last 85'
-: > "$T/lost"; : > "$T/log"; sleep 0.8; check "curva: si la tarjeta vuelve sola a AUTO, reescribe" 'last 85'
+: > "$T/lost"; : > "$T/log"; ticks 3; check "curva: si la tarjeta vuelve sola a AUTO, reescribe" 'last 85'
 stop; check "curva: SIGTERM vuelve a AUTO" 'ends_auto'
 check "curva: al parar deja escrito que AUTO quedo confirmado" 'tail -1 "$T/out" | grep -q "automatico de NVIDIA confirmado"'
-curve 60; : > "$T/notemp"; sleep 1; check "curva: sin temperatura, AUTO y sale" 'ends_auto && ! alive'; stop
+curve 60; : > "$T/notemp"; ticks 3; sleep 0.5; check "curva: sin temperatura, AUTO y sale" 'ends_auto && ! alive'; stop
 check "curva: sin temperatura sale con error (launchd relanza)" '[ "$RC" != 0 ]'
 curve 40; : > "$T/setfail"; at 60; check "curva: si un ventilador falla, AUTO y sale" 'ends_auto && ! alive'; stop
 check "curva: si la tarjeta no admite escribir, sale sin error (launchd no insiste)" '[ "$RC" = 0 ]'
@@ -74,7 +78,7 @@ rm -f "$T/readonly" "$T/stuck"
 # the user's own curve: only a valid file that nobody else can write
 printf '45:40 60:60\n' > "$T/curve"; chmod 644 "$T/curve"
 curve 46; check "curva propia: a 46 al 40" 'last 40'
-printf '45:50 60:60\n' > "$T/curve"; sleep 0.8; check "curva propia: al cambiar el fichero reescribe" 'last 50'; stop
+printf '45:50 60:60\n' > "$T/curve"; ticks 3; check "curva propia: al cambiar el fichero reescribe" 'last 50'; stop
 for bad in '45:20' '60:50 50:60' '50:60 60:50' '70:40' '80:90' '50:35x' '' '50:35 51:35 52:35 53:35 54:35 55:35 56:35 57:35 58:35'; do
   printf '%s\n' "$bad" > "$T/curve"; curve 50; check "curva mala ($bad): la de siempre" 'last 35'; stop
 done
@@ -87,17 +91,17 @@ goal() { cat "$T/goal" 2>/dev/null || echo 83; }
 writes() { grep -cE '^(power|goal)' "$T/log"; }
 tune() { printf '%s\n' "$1" > "$T/power"; chmod 644 "$T/power"; }
 rm -f "$T/pl" "$T/goal" "$T/state" "$T/power"
-curve 40; sleep 0.6; check "potencia: sin fichero no se escribe nada" '[ "$(writes)" = 0 ] && [ ! -e "$T/state" ]'
-tune 'power=115 temp=75'; sleep 0.8; check "potencia: aplica potencia y temperatura" '[ "$(pl)" = 115000 ] && [ "$(goal)" = 75 ]'
-check "potencia: no reescribe lo que ya esta" 'sleep 2; [ "$(writes)" = 2 ]'
-echo 130000 > "$T/pl"; sleep 2; check "potencia: si el valor se pierde (reposo), lo repone" '[ "$(pl)" = 115000 ]'
-tune 'power=150'; sleep 0.8; check "potencia: hasta 150 W; temperatura de vuelta a fabrica" '[ "$(pl)" = 150000 ] && [ "$(goal)" = 83 ]'
-rm -f "$T/power"; sleep 0.8; check "potencia: sin fichero vuelve a fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ] && [ ! -e "$T/state" ]'
-tune 'power=120 temp=70'; sleep 0.8; stop; check "potencia: al parar el ayudante vuelve a fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ] && [ ! -e "$T/state" ]'
-tune 'power=120 temp=70'; curve 40; sleep 0.6; pkill -9 -P "$G"; sleep 1.2; check "potencia: si el trabajador muere, fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ]'; stop
+curve 40; check "potencia: sin fichero no se escribe nada" '[ "$(writes)" = 0 ] && [ ! -e "$T/state" ]'
+tune 'power=115 temp=75'; ticks 3; check "potencia: aplica potencia y temperatura" '[ "$(pl)" = 115000 ] && [ "$(goal)" = 75 ]'
+check "potencia: no reescribe lo que ya esta" 'ticks 9; [ "$(writes)" = 2 ]'
+echo 130000 > "$T/pl"; ticks 9; check "potencia: si el valor se pierde (reposo), lo repone" '[ "$(pl)" = 115000 ]'
+tune 'power=150'; ticks 3; check "potencia: hasta 150 W; temperatura de vuelta a fabrica" '[ "$(pl)" = 150000 ] && [ "$(goal)" = 83 ]'
+rm -f "$T/power"; ticks 3; check "potencia: sin fichero vuelve a fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ] && [ ! -e "$T/state" ]'
+tune 'power=120 temp=70'; ticks 3; stop; check "potencia: al parar el ayudante vuelve a fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ] && [ ! -e "$T/state" ]'
+tune 'power=120 temp=70'; curve 40; pkill -9 -P "$G"; for i in {1..100}; do kill -0 "$G" 2>/dev/null || break; sleep 0.1; done; check "potencia: si el trabajador muere, fabrica" '[ "$(pl)" = 130000 ] && [ "$(goal)" = 83 ]'; stop
 for bad in 'power=151' 'power=109' 'temp=88' 'temp=64' 'power=120 temp=99' 'power=120x' 'power=120 power=130' 'core=100' 'power=1200' ''; do
-  rm -f "$T/log" "$T/state"; tune "$bad"; curve 40; sleep 0.3; check "potencia mala ($bad): nada" '[ "$(writes)" = 0 ]'; stop
+  rm -f "$T/log" "$T/state"; tune "$bad"; curve 40; check "potencia mala ($bad): nada" '[ "$(writes)" = 0 ]'; stop
 done
-tune 'power=120'; chmod 666 "$T/power"; curve 40; sleep 0.6; check "potencia: fichero que otros escriben, nada" '[ "$(writes)" = 0 ]'; stop
-: > "$T/nopower"; tune 'power=120'; curve 50; sleep 0.6; check "potencia rechazada: los ventiladores siguen" 'alive && last 35'; stop; rm -f "$T/nopower" "$T/power" "$T/state"
+tune 'power=120'; chmod 666 "$T/power"; curve 40; check "potencia: fichero que otros escriben, nada" '[ "$(writes)" = 0 ]'; stop
+: > "$T/nopower"; tune 'power=120'; curve 50; check "potencia rechazada: los ventiladores siguen" 'alive && last 35'; stop; rm -f "$T/nopower" "$T/power" "$T/state"
 echo "fan guard: $((n-fail))/$n"; [ "$fail" = 0 ]

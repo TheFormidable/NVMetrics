@@ -12,7 +12,11 @@ mkdir "$L" 2>/dev/null || { echo "La GPU está ocupada: $(cat "$L/owner" 2>/dev/
 echo "NVMetrics: potencia" > "$L/owner"; trap 'rm -rf "$L"' EXIT
 exec > >(tee "$OUT") 2>&1
 sw_vers -productVersion; git -C "$H" log --oneline -1
-"$H/test_fan_guard.sh" | grep -E 'FALLA|fan guard' | head
+if ! "$H/test_fan_guard.sh" > "$W/nvmetrics-test.log" 2>&1; then
+  grep -E 'FALLA|fan guard' "$W/nvmetrics-test.log" | head
+  echo "FALLA: pruebas del ayudante; no se instala nada. Detalle: $W/nvmetrics-test.log"; exit 1
+fi
+tail -1 "$W/nvmetrics-test.log"
 pkill -x NVMetrics; sleep 1
 "$H/Build.command" --sin-abrir > "$W/nvmetrics-build.log" 2>&1 || { echo "FALLA: la app no compila: $W/nvmetrics-build.log"; exit 1; }
 echo "app construida"

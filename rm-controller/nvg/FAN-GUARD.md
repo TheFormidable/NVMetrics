@@ -28,7 +28,8 @@ y 55 % desde 70 °C). Con 75 °C o más manda NVIDIA. Si falta o está mal, la c
 ## Potencia y temperatura
 
 La app (Panel → Potencia y temperatura) las guarda en `/Library/PrivilegedHelperTools/org.nvmetrics.nvg.power`
-(pide contraseña; fichero de root): `power=110..150` (W) y `temp=65..87` (°C), una o las dos. El ayudante las aplica,
+(pide contraseña; fichero de root): `power=110..150` (W) y `temp=65..87` (°C), una o las dos (la app solo ofrece la
+temperatura si la tarjeta da el objetivo; la RTX 5050 de Isaac no lo da por NVML). El ayudante las aplica,
 comprueba cada 30 s que sigan puestas (el reposo las borra) y al quitar el fichero, pararse o desinstalarse vuelve a
 los valores de fábrica. Si el fichero está mal o lo puede escribir otro, no cambia nada. Sin relojes ni desfases.
 

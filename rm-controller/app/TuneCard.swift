@@ -46,17 +46,19 @@ struct TuneCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Potencia y temperatura").font(.headline)
+            Text(sample?.temp_target_c == nil ? "Potencia" : "Potencia y temperatura").font(.headline)
             Text("Ahora: límite \(Fmt.num(sample?.power_limit_w)) W (de fábrica \(Fmt.num(sample?.power_default_w)) W)"
                  + (sample?.temp_target_c.map { ", objetivo \($0) °C" } ?? ""))
             Stepper("Límite de potencia: \(watts) W", value: $watts, in: Tune.watts, step: 5)
-            HStack {
-                Toggle("Objetivo de temperatura", isOn: $limitTemp)
-                Stepper("\(degrees) °C", value: $degrees, in: Tune.degrees).disabled(!limitTemp)
-            }.disabled(sample?.temp_target_c == nil)
+            if sample?.temp_target_c != nil {           // only where the card offers a temperature target
+                HStack {
+                    Toggle("Objetivo de temperatura", isOn: $limitTemp)
+                    Stepper("\(degrees) °C", value: $degrees, in: Tune.degrees).disabled(!limitTemp)
+                }
+            }
             HStack {
                 Button("Aplicar") {
-                    message = Tune.save(watts: watts, degrees: limitTemp ? degrees : nil) ?? "Guardado; se aplica en 2 s."
+                    message = Tune.save(watts: watts, degrees: limitTemp && sample?.temp_target_c != nil ? degrees : nil) ?? "Guardado; se aplica en 2 s."
                 }.disabled(!Tune.helperAppliesPower)
                 Button("De fábrica") {
                     message = Tune.save(watts: nil, degrees: nil) ?? "De fábrica."

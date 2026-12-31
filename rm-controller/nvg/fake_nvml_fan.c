@@ -3,6 +3,7 @@
  * read fails), setfail (fan 1 refuses), lost (once: the card drops back to AUTO by itself),
  * readonly (every fan write refused, as to a non-root user), stuck (the fans report manual), nopower (the card
  * refuses power and temperature writes). Power limit and temperature target live in $FAKE_DIR/pl and /goal. */
+#define _DEFAULT_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -32,6 +33,9 @@ int nvmlDeviceGetTemperature(void *d, int s, unsigned *v)
     snprintf(p, sizeof p, "%s/temp", getenv("FAKE_DIR"));
     FILE *f = fopen(p, "r");
     if (f) { if (fscanf(f, "%u", v) != 1) *v = 45; fclose(f); }
+    if (getenv("FAKE_SLOW") && *v == (unsigned)atoi(getenv("FAKE_SLOW"))) usleep(900000);   /* a late tick */
+    snprintf(p, sizeof p, "%s/reads", getenv("FAKE_DIR"));
+    if ((f = fopen(p, "a"))) { fputc('.', f); fclose(f); }
     return 0;
 }
 int nvmlDeviceSetFanSpeed_v2(void *d, unsigned fan, unsigned pct)
